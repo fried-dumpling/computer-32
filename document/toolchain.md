@@ -19,7 +19,7 @@ tools/
                main.cpp        dlnk 진입점
   common/      format.hpp      오브젝트 파일 형식 (namespace format_data) — dasm/dlnk 공유
                iotool.hpp      파일 IO, 경로, 터미널 인자 파서·오류 출력 (namespace iotools)
-  loader/      loader.hpp      dldr 본체 (이미지 배치)
+  loader/      loader.hpp      dldr 본체 (이미지 배치, 각 이미지 뒤 표시 워드: load 1 / noload 0)
                main.cpp        dldr 진입점
   hexdump/     hexdump.cpp
   emu/         isa32emu.py     명령어 수준 에뮬레이터 (CLAUDE.md "Emulator")

@@ -29,7 +29,8 @@ namespace loader {
         for (auto it = in.cbegin(); it != in.cend(); it++) {
             if (!it->second) {
                 it->first.getRaw(out, endian);
-                format_data::push32(out, 1, endian);
+                // 0 after a noload image, 1 after a load image (boot.asm keeps copying while != 0)
+                format_data::push32(out, 0, endian);
             }
         }
 
