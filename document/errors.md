@@ -1,6 +1,6 @@
 # 회로 에러 기록
 
-INT-MMU / buff-outstanding 작업(2026-10-29 ~ 11-07) 중 dsim으로 찾은 회로 에러를 모아 둔 문서입니다. 비슷한 증상이 다시 나오면 여기서 먼저 찾아봅니다.
+dsim으로 찾은 회로 에러를 모아 둔 문서입니다. INT-MMU / buff-outstanding 작업(2026-10-29 ~ 11-07, 1~18번), 인터럽트(11-16 ~ 11-19, 19~38번), kernel / fault(11-22 ~ 11-25, 39~53번), store buffer / alignment / flag(11-27 ~ 11-28, 54~60번)입니다. 비슷한 증상이 다시 나오면 여기서 먼저 찾아봅니다.
 
 > - 좌표(`Register@1460,2520` 등)와 half 번호는 당시 회로 기준입니다. 회로가 바뀌면 달라집니다.
 > - 상태: ✅ 고쳐짐(테스트 통과로 확인) · ⚠️ 확인 필요 · ❌ 남아 있음
@@ -48,23 +48,42 @@ INT-MMU / buff-outstanding 작업(2026-10-29 ~ 11-07) 중 dsim으로 찾은 회�
 | 36 | 11-19 | FT RS_FF S=R=1 | `syscall` wait와 IRQ `run_int`가 같은 클럭이면 fetch가 멈추지 않아 반환 PC 틀림 (15c) | ✅ |
 | 37 | 11-19 | IRQ 수락 latch 취소 | 수락 뒤 `stexp`로 level을 올려도 진입 (16b, R = 0x1dc..) | ✅ |
 | 38 | 11-19 | IPU ICLR 창의 펄스 | acp 직후 3클럭 안의 펄스가 사라짐 (17b) | ✅ 장치 규칙 (acp까지 high) |
+| 39 | 11-22 | `CT_INT-_W`/wait driver | "more than one output active on a wire" | ✅ |
+| 40 | 11-22 | index-compressor SI4..7, ROB-INT data | syscall의 ROB-INT 쓰기가 사라지거나 id 0으로 진입 | ✅ |
+| 41 | 11-22 | flush 사이클의 오경로 serialize 명령 | SRL 래치가 남아 frontend가 멈춤 | ✅ |
+| 42 | 11-23 | fault 복귀 PC | R이 마지막 `iret` + 4, 고치는 중 syscall 무한 재진입 | ✅ (11-24) |
+| 43 | 11-23 | privilege fault 명령 실행 | user `stexp istack`/`iret`이 그대로 실행됨 | ✅ (47, 48번) |
+| 44 | 11-23 | fetch page fault entry | `waiting=1`에서 멈춤 | ✅ (49, 51번) |
+| 45 | 11-23 | 오경로 kernel 명령의 ROB-INT 기록 | 가짜 privilege fault (중첩 V) | ✅ (50번) |
+| 46 | 11-24 | load-buffer FLT 비트 | fault 난 load의 FLT를 다음 load가 물려받음 (`D_LD` = `D_responce` net) | ✅ |
+| 47 | 11-24 | 확장 레지스터 쓰기 commit | fault로 막힌 `stexp`가 istack을 씀 | ✅ |
+| 48 | 11-24 | user `iret` TRAP 실행 | commit 전에 istack pop, level 복구 | ✅ |
+| 49 | 11-24 | `INT_req` 순서 | `INT_req`가 Fl_ECLR보다 먼저 나가 entry가 멈춤 | ✅ |
+| 50 | 11-24 | privilege fault 쓰기 dispatch 조건 | dispatch가 멈춘 half에 오경로 fault 기록 | ✅ |
+| 51 | 11-24 | fetch fault R | R이 0x6008, fault 명령이 issue/commit되지 않음 | ✅ |
+| 52 | 11-24 | id-manager 출력 핀 밀림 | `clr_16`에 commit mask, 모든 테스트 실패 | ✅ |
+| 53 | 11-25 | commit slot 2의 fault | `set`과 `iret`을 무한 반복 | ✅ |
 | 54 | 11-27 | ROB-SC self flush 복구 | self flush 뒤 stack(SCS)이 다른 entry 값으로 복구돼 처음부터 다시 시작 (ststld) | ✅ |
 | 55 | 11-27 | store-buffer forward 폭 | 부분 store 뒤 더 넓은 load가 store 값만 받음 (17번) | ✅ |
 | 56 | 11-27 | store-buffer 다음 word 비교 | 정렬 load가 다음 word store에서 forward (ldstmix m4) | ✅ |
 | 57 | 11-27 | store-buffer forward byte offset | `st.32B X` 뒤 `ld.8L X+1`이 byte 0을 받음, 고친 뒤 offset 1과 3이 뒤바뀜 (straddle) | ✅ |
 | 58 | 11-27 | alignment fault (id 5) | byte 접근이 fault, word/half 비정렬은 통과; fault id가 MMU 단 명령 | ✅ |
 | 59 | 11-27 | `pop flag` 뒤 ALU | 바로 뒤 ALU가 pop한 flag를 못 보고, 그 ALU의 flag 결과도 사라짐 | ✅ (11-28) |
-| 60 | 11-27 | hex 출력 루프 deadlock | `shiftr` reg + `cmpi`/`subi`/`jmp` 루프가 PC=0x214에서 멈춤 (carry-loopshow) | ❌ |
+| 60 | 11-27 | hex 출력 루프 deadlock | `shiftr` reg + `cmpi`/`subi`/`jmp` 루프가 PC=0x214에서 멈춤 (carry-loopshow) | ✅ (11-28, flush 사이클의 오경로 `ret`) |
 | — | 10-17 | 기존 알려진 문제 | `halt`가 분기보다 먼저 실행 | ✅ 재현 안 됨 (11-07 `haltbr`), CLAUDE.md에서 삭제 |
 
-2026-11-07 기준 runtests 13개 중 `knownbug`(k1~k3, 17번)만 DIFF이고 나머지는 모두 에뮬레이터와 같습니다. `selfflush`(a~l), `haltbr`(H1~H10)도 모두 같습니다.
+남은 것: 16번(❌), 35번의 acp 선(⚠️). 2026-11-28 기준 `runtests.sh` 18개 모두 SAME(knownbug 포함), `inttest` PASS 58입니다.
 
 회귀 테스트(`program/test/`, 설명은 `program/document/test.md`):
 - `flushstall`: 15번 (store K개 + nop N개 뒤 call/ret/jmp/분기 flush) → 모두 PASS (11-05 최종 수정 후)
-- `ldstmix`: 13·14번 (load/store 섞기, 연속 load, pointer chase) → 모두 PASS. store 응답을 다시 켜면 재확인
-- `knownbug`: 17번, 분기 직후 halt → DIFF가 정상 (k1~k3 FAIL, halt 문제는 이번엔 재현 안 됨)
-- `selfflush`: 11번, 18번 (self flush되는 load 패턴, `st.stack` 뒤 push/pop/ret) → 모두 PASS (11-07, runtests에는 아직 없음)
-- `haltbr`: halt 문제 (늦게 풀리는 taken 분기 바로 뒤 halt, H1~H10은 `#define H<n> 1`로 이미지마다) → 모두 PASS (11-07, runtests에는 아직 없음)
+- `ldstmix`: 13·14·56번 (load/store 섞기, 연속 load, pointer chase, 다음 word store) → 모두 PASS. store 응답을 다시 켜면 재확인
+- `knownbug`: 17·55번 (부분 store 뒤 넓은 load), 분기 직후 halt → SAME (11-27)
+- `selfflush`: 11번, 18번 (self flush되는 load 패턴, `st.stack` 뒤 push/pop/ret) → 모두 PASS (runtests에 있음)
+- `ststld`, `straddle`: 54·57번 (같은 word에 store 여럿, 다른 byte offset forward) → 모두 PASS (11-27)
+- `stackmov`, `flagpop`: 59번 (stack/flag 레지스터 쓰기와 push/pop/ALU가 같이 commit) → 모두 PASS (11-28, flagpop은 runtests 밖에서 dsim으로)
+- `carry-loopshow`: 60번 → 에뮬레이터와 같음 (11-28, runtests 밖)
+- `haltbr`: halt 문제 (늦게 풀리는 taken 분기 바로 뒤 halt, H1~H10은 `#define H<n> 1`로 이미지마다) → 모두 PASS (11-07, runtests에는 없음)
+- 인터럽트 / fault(19~53, 58번): `tools/dsim/inttest.py` (`int_*.asm`)
 
 ---
 
@@ -217,8 +236,8 @@ INT-MMU / buff-outstanding 작업(2026-10-29 ~ 11-07) 중 dsim으로 찾은 회�
 - **원인:** `LDB_forward`가 store의 폭을 보지 않고, 0으로 확장된 store 데이터를 더 넓은 load에 그대로 넘깁니다. 메모리의 나머지 바이트가 합쳐지지 않습니다.
 - **메모리는 맞음 (11-06 확인):** store와 load 사이에 300번 도는 루프를 넣으면 k1~k3 모두 PASS이고 에뮬레이터와 같습니다(`zseed=1`, 한 번 실행). 버스의 `D_MD`도 k1=2, k2=1로 맞습니다.
 - **처음 잘못 본 것:** "store `D_MD`가 항상 0이라 4바이트를 쓴다". 10-18에 고친 옛 버그의 설명이 CLAUDE.md에 남아 있었고, 11-05 결과가 그 증상과 비슷해 같은 원인으로 봤습니다.
-- **고칠 방향:** store가 load 범위를 다 덮을 때만 forward하고, 아니면 store가 끝날 때까지 기다린 뒤 메모리에서 읽습니다. 또는 바이트 단위로 합칩니다.
-- **확인 안 한 것:** 같은 폭이나 더 좁은 load(`st .32B` 뒤 `ld .8L` 등)의 forward, 주소가 어긋난 경우(`st .8L` at +1 뒤 word load).
+- **고칠 방향 (당시):** store가 load 범위를 다 덮을 때만 forward하고, 아니면 store가 끝날 때까지 기다린 뒤 메모리에서 읽습니다. 또는 바이트 단위로 합칩니다.
+- **해결 (11-27):** 첫 방향대로 고침(55번: store mask ⊇ load mask일 때만 forward, 아니면 replay). 더 좁은 load와 다른 offset은 `straddle`로 확인(57번).
 
 ## 18. `st.stack` base가 더 젊은 pop/ret/push의 stack을 씀 (11-07) ✅
 - **증상 (`selfflush`, zseed 1~3 모두 16/16 FAIL):**
@@ -242,7 +261,7 @@ INT-MMU / buff-outstanding 작업(2026-10-29 ~ 11-07) 중 dsim으로 찾은 회�
 - **23. IPU가 `INT_req`에 응답하지 않음:** `IPU-test.dig`의 `INT_req` 입력이 같은 이름 tunnel에만 이어져 있었고, `INT_rqac`는 Ground였습니다. → IPU가 `INT_req`를 `Register@1780,220`에 받아 `INT_rqac`로 돌려주고, 같은 enable로 `INT_id-_bus`가 가리키는 칸의 vec/pri를 `INT_vec`/`INT_lev`에 잡습니다. `syscall`은 id 1입니다(11-18, id 0은 panic/비상용). 잡힌 level이 0이면 `INT_out`이 오르지 않으므로 그 칸에 `int_pri` ≥ 1이 있어야 합니다.
 - **24. 수락 RS_FF의 S=R=1:** `syscall`에서 `int-forced`가 `run_int`를 올리는 클럭에 `INT_MASKED`가 아직 1입니다(같은 에지에 풀림). 그래서 `RS_FF@-240,2860`(S = `run_int`, R = `INT_acp | INT_MASKED`)과 `RS_FF@-480,2780`(S = `run_int`, R = `INT_MASKED | …`)이 둘 다 S=R=1을 받습니다. Digital의 RS_FF는 S=R=1이면 `Math.random() < 0.5`로 출력을 정합니다(`FlipflopRS.readInputs`). `@-480,2780`만 set되면 `run_int`가 바로 0이 되어 `INT_acp`가 나오지 않고 0x28c에서 stall합니다(16 seed 중 3회). 외부 IRQ는 `INT_MASKED` = 0이라 생기지 않습니다. → 사용자가 수정. 24 seed × tap 2종 = 48회 모두 PASS.
   - 다른 RS_FF에서도 같은 형태(S와 R이 같은 에지에 1)가 생기면 seed에 따라 결과가 달라집니다. seed마다 결과가 다르면 먼저 의심합니다.
-- **남은 것:** 권한 검사는 배선되지 않았습니다(`ISA.md` 2.2 "권한 검사"). 그 뒤 추가된 테스트에서 나온 버그는 25~31번입니다.
+- **남은 것 (당시):** 권한 검사 배선 → 11-25에 됨(43, 47~50번). 그 뒤 추가된 테스트에서 나온 버그는 25~31번입니다.
 
 ## 25~31. 인터럽트 테스트 확장에서 나온 것 (11-18) ✅
 tools 세션이 추가한 테스트(`int_sysprev`, `int_sysirq`, `int_nest`, `int_iret2`, `int_iretpre`, `int_wpsys`, `int_sysmem`, `int_flc`, `int_user`, `int_sys0`)입니다. `inttest.py -snap`(cpu-32 01:14) 결과는 PASS 32, XFAIL 11, SKIP 3이고, XFAIL 이유가 아래 번호입니다. 11-18 ~ 19에 모두 해결됐습니다(29번은 IRQ 장치 규칙으로, 나머지는 회로 수정으로. 그 과정에서 나온 것은 32~38번). 11-19 `inttest` 결과는 FAIL 0, PASS 43, XFAIL 2(20b, 20c), SKIP 0입니다.
@@ -257,12 +276,14 @@ tools 세션이 추가한 테스트(`int_sysprev`, `int_sysirq`, `int_nest`, `in
   - case 4는 wait와 clr가 같은 half(6952)라 HOLD D = 0입니다. PCS가 0xc0에 머물다가 FT 재시작 때 0xc0을 받습니다. 명령 종류가 원인이 아니라 타이밍 차이이고, 15c도 같은 형태입니다.
   - **고칠 방향:** HOLD D에 FT.Q를 더합니다(clr ∧ ¬wait ∧ FT.Q). FT가 이미 멈춰 있으면 한 칸 진행하지 않게 하는 것입니다. 대안은 DC valid D를 (FT.Q | HOLD) ∧ ¬kill로 바꾸는 것인데, trap 대기 중인 명령이 issue되지 않게 따로 막아야 합니다. HOLD가 원래 맡은 경우(halt-frontend와 겹칠 때 등)를 바꾸지 않는지 확인이 필요합니다.
   - 그림과 파형: https://claude.ai/artifact/PxT3wSw4RdRJyPuE1BGxqY
+  - → 수정 (11-18, 14a PASS). 같은 형태의 15c는 36번.
 - **26. 공용 stack 가산기 (14d):** istack은 `addsub-4c32@2700,-180`을 stack과 같이 씁니다. 그 입력 mux `Mux@2620,-200`의 sel이 **clr**입니다(in_0 = `Mux@2520,-220`(sel `CT_ISCM`: SCS/ISC), in_1 = `CT_SC-_FD`). istack 갱신(`iret` +4, 진입 −4)이 clr와 같은 사이클이면 가산기가 `CT_SC-_FD`(stack)를 씁니다. int_sysprev case 4의 `iret`(half 7024) 뒤 istack = 0x3004, stack = 0x3004이고, NPAD 24개 빌드 모두 istack = 0x3004입니다.
   - **고칠 방향:** `CT_ISCE`가 켜져 있으면 그 mux가 clr를 따르지 않게 하거나, istack에 가산기를 따로 둡니다.
-- **27. 핸들러의 `int-level`이 0x10 (14b, 20b):** `int_pri[1]` = 1인데 `syscall` 핸들러에서 읽은 `int-level`이 0x10입니다. level이 0이고, ker도 켜지지 않았습니다. 원인은 아직 보지 않았습니다.
-- **28. 진입이 `int-tmplv`를 쓰지 않음 (16b):** 중첩된 핸들러가 읽은 `int-tmplv`가 0x81이 아니라 0입니다. `int-level` 0x80, `int-tmplv` 0x07로 두고 `syscall`해도 0입니다. 그래서 `iret`이 복원하는 level도 틀립니다.
-- **29. `syscall` 직전 IRQ가 사라짐 (15b):** IRQ 펄스가 `syscall`의 `INT_req`보다 2~14 half 먼저 오면 그 IRQ가 들어가지 않습니다(33회, 모든 seed).
-- **30. 두 번째 `syscall`의 `iret` (19a):** int_sysmem에서 두 번째 `syscall`의 `iret`이 첫 번째 반환 PC(0x320)로 간 뒤 stall합니다. 19b, 19c는 그래서 SKIP입니다.
+  - → 수정 (11-18, 14d PASS).
+- **27. 핸들러의 `int-level`이 0x10 (14b, 20b):** `int_pri[1]` = 1인데 `syscall` 핸들러에서 읽은 `int-level`이 0x10입니다. level이 0이고, ker도 켜지지 않았습니다. → 원인은 32번의 level 쓰기(11-19, 14b PASS). ker는 kernel 브랜치에서 고침(20b PASS).
+- **28. 진입이 `int-tmplv`를 쓰지 않음 (16b):** 중첩된 핸들러가 읽은 `int-tmplv`가 0x81이 아니라 0입니다. `int-level` 0x80, `int-tmplv` 0x07로 두고 `syscall`해도 0입니다. 그래서 `iret`이 복원하는 level도 틀립니다. → 32번과 같은 원인(11-19).
+- **29. `syscall` 직전 IRQ가 사라짐 (15b):** IRQ 펄스가 `syscall`의 `INT_req`보다 2~14 half 먼저 오면 그 IRQ가 들어가지 않습니다(33회, 모든 seed). → 원인은 35번, 장치 규칙으로 해결.
+- **30. 두 번째 `syscall`의 `iret` (19a):** int_sysmem에서 두 번째 `syscall`의 `iret`이 첫 번째 반환 PC(0x320)로 간 뒤 stall합니다. 19b, 19c는 그래서 SKIP이었습니다. → 32~34번을 고친 뒤 19a~c PASS(11-19).
 - **31. `ld ; ld ; iret` (22, int_iretpre):** 이 순서에서 `iret`이 돌아오지 않습니다. 타이밍에 따라 달라서, int_iret 변형에서 `iret` 바로 앞이 nop이나 set일 때도 멈췄습니다. int_nest의 level 2 핸들러는 그래서 끝에 dummy st를 둡니다.
   - **원인 (11-18 trace, C4 정상 / C5 멈춤, zseed 1):** `iret`이 commit 자리에 오면 TRAP이 한 사이클 동안 `TRAP_IRET` 펄스를 냅니다(`Register@1100,4080`). 이 펄스가 Driver 13개(`Driver@340,4080~4560`)로 dispatch 제어 bus(`CT_FU-_INST/EPOCH/WR/MF`, `CT_MB-_LD`, `CT_MB-_OFFM`, `CT_INTM`, `CT_ISCM/ISCE/ISCS`, `CT_RF-_SCN`, `CT_ILVE`, `CT_RET-_LD`)를 직접 몹니다. 이 bus는 dispatch decoder의 Driver(sel = opcode decode ∧ `CT_DISP|disp_e`)도 같이 씁니다.
     - C4는 그 사이클(8306)에 halt-frontend = 1이라 dispatch가 쉬고 있어서 `iret` Driver만 켜집니다.
@@ -270,6 +291,7 @@ tools 세션이 추가한 테스트(`int_sysprev`, `int_sysirq`, `int_nest`, `in
     - 그 뒤로는 클럭만 토글하고 회로의 모든 신호가 멈춥니다. istack 레지스터는 en = 1, D = 0x2000인데도 0x1ffc에 머뭅니다. 시뮬레이터는 아무 메시지도 내지 않습니다.
     - 앞 명령 종류가 원인이 아니라, 그 사이클에 dispatch가 쉬는지에 따라 갈립니다.
   - **고칠 방향:** `TRAP_IRET` 사이클에 dispatch를 막거나(disp_e = 0 또는 halt-frontend), `iret` micro-op을 dispatch가 비었을 때만 내게 합니다.
+  - → 수정 (11-19, 22 PASS).
 - **결정된 것 (11-19):** level 0 칸으로 `syscall`하면(int_sys0, 21b) IPU가 id 0(level 31)으로 바꾸고, CPU는 `int-level` 0x9f로 `int_vec[0]`에 진입합니다. 반환 PC는 `syscall` 다음 word입니다(`ISA.md` 2.2 "고정 id"). 11번(Fl_INT와 Fl_JPU가 같은 half)은 Fl_INT를 없애기로 해서 테스트에서 뺐습니다.
 
 ## 32~38. 25~31번을 고치며 나온 것 (11-19) ✅
@@ -299,7 +321,7 @@ tools 세션이 추가한 테스트(`int_sysprev`, `int_sysirq`, `int_nest`, `in
   - 1차 수정(22:05): commit 중인 명령의 PC(`pca_i`, ROB-PC D1)로 복구했지만 +4가 붙어 R = 명령 + 4.
   - 2차(22:08): 모든 E-clr이 +4 없이 `pca_i`로 가서 TRAP 완료(`interst` 등)가 자기 자신을 다시 실행, 프로그램 시작에서 무한 반복.
   - 3차(22:17): PCF = `Fl_ECLR` ∧ `CT_INT-_W`(And@280,1920) → `pca_i`, +4 없음. fault R은 맞음(23a, 23b PASS, 23c R 맞음). **그러나 syscall/trap도 ROB-INT에 기록돼 `CT_INT-_W`가 켜지므로 syscall R = syscall 자신이 되어 무한 재진입**(8a/8b/14/15a/19a/20/21b/22 FAIL, inttest PASS 33 FAIL 15). → PCF(+4 생략)는 fault(id 3, 4)일 때만, syscall/trap(id 1, 0)은 +4. → 사용자 수정(11-24) ✅
-- **43. privilege fault가 난 명령이 그대로 실행됨 (23c, 23e):** → 47, 48번으로 해결 ✅ 검사 And@-280,2380 = mode(¬ker) ∧ `ker_DP`의 출력은 ROB-INT 기록(`bus16-demux@-180,2380`)과 int-err(`Or@-180,2320`)로만 가고 유닛 dispatch enable을 막지 않음. user `stexp istack`은 istack = 0x1234를 써 버리고(push가 0x1230), user `iret`은 TRAP이 실행해 mem[istack]의 SENT(0x5A5A5A5A)로 JPU flush를 내며 fault entry와 겹쳐 `waiting=1`에서 멈춤. 방향: 검사 결과로 dispatch를 막거나, 부작용 있는 유닛(확장 레지스터 쓰기, TRAP)이 같은 id의 ROB-INT 기록을 보고 실행하지 않게. ❌
+- **43. privilege fault가 난 명령이 그대로 실행됨 (23c, 23e):** → 47, 48번으로 해결 ✅ 검사 And@-280,2380 = mode(¬ker) ∧ `ker_DP`의 출력은 ROB-INT 기록(`bus16-demux@-180,2380`)과 int-err(`Or@-180,2320`)로만 가고 유닛 dispatch enable을 막지 않음. user `stexp istack`은 istack = 0x1234를 써 버리고(push가 0x1230), user `iret`은 TRAP이 실행해 mem[istack]의 SENT(0x5A5A5A5A)로 JPU flush를 내며 fault entry와 겹쳐 `waiting=1`에서 멈춤. 방향: 검사 결과로 dispatch를 막거나, 부작용 있는 유닛(확장 레지스터 쓰기, TRAP)이 같은 id의 ROB-INT 기록을 보고 실행하지 않게.
 - **44. fetch page fault entry가 멈춤 (23d):** fetch fault는 dispatch 때 ROB-INT에 기록되어 `CT_INT-_W` → `INT_req` → `INT_rqac`가 ROB-gen의 commit(`Fl_ECLR`)보다 먼저 지나감. 그 뒤 `waiting=1`, `INT_fetch=1`인 채 `INT_HALT`로 가지 못함. 정상인 data fault는 `Fl_ECLR` → `INT_req` 순서. → 49번(INT_req를 ECLR 뒤로)과 51번으로 해결 ✅
 - **45. flush 사이클에 issue된 오경로 kernel 명령이 ROB-INT에 privilege fault를 남김 (23f):** 41번과 같은 종류. BTB miss `jmp` flush(clr)와 같은 사이클에 오경로 `stexp`(또는 `iret`)가 issue되고, 다음 사이클에 flush된 id로 `ROB-INT_D=4`가 쓰임. 핸들러에서 그 id가 재사용될 때 발동해 가짜 중첩 V(tmplv 0x91). 권한 검사의 ROB-INT 쓰기도 ¬clr로 막아야 함. 23g(오경로만)은 타이밍이 달라 PASS. → 50번으로 해결 ✅
 

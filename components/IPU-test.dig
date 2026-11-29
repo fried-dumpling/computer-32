@@ -187,7 +187,7 @@
         </entry>
         <entry>
           <string>NetName</string>
-          <string>INT_acp</string>
+          <string>INT_cpu-_acp</string>
         </entry>
       </elementAttributes>
       <pos x="1040" y="360"/>
@@ -205,7 +205,7 @@
         </entry>
         <entry>
           <string>Label</string>
-          <string>INT_acp</string>
+          <string>INT_cpu-_acp</string>
         </entry>
       </elementAttributes>
       <pos x="1040" y="380"/>
@@ -219,7 +219,7 @@
         </entry>
         <entry>
           <string>NetName</string>
-          <string>INT_rqit</string>
+          <string>INT_req</string>
         </entry>
       </elementAttributes>
       <pos x="1100" y="360"/>
@@ -237,7 +237,7 @@
         </entry>
         <entry>
           <string>Label</string>
-          <string>INT_rqac</string>
+          <string>INT_req</string>
         </entry>
       </elementAttributes>
       <pos x="1100" y="380"/>
@@ -251,7 +251,7 @@
         </entry>
         <entry>
           <string>NetName</string>
-          <string>INT_req</string>
+          <string>INT_cpu-_req</string>
         </entry>
       </elementAttributes>
       <pos x="1160" y="360"/>
@@ -269,7 +269,7 @@
         </entry>
         <entry>
           <string>Label</string>
-          <string>INT_req</string>
+          <string>INT_cpu-_req</string>
         </entry>
       </elementAttributes>
       <pos x="1160" y="380"/>
@@ -6186,7 +6186,7 @@
         </entry>
         <entry>
           <string>NetName</string>
-          <string>INT_acp</string>
+          <string>INT_cpu-_acp</string>
         </entry>
       </elementAttributes>
       <pos x="1640" y="140"/>
@@ -6490,7 +6490,7 @@
         </entry>
         <entry>
           <string>NetName</string>
-          <string>INT_req</string>
+          <string>INT_cpu-_req</string>
         </entry>
       </elementAttributes>
       <pos x="1680" y="20"/>
@@ -6528,7 +6528,7 @@
         </entry>
         <entry>
           <string>NetName</string>
-          <string>INT_req</string>
+          <string>INT_cpu-_req</string>
         </entry>
       </elementAttributes>
       <pos x="1640" y="160"/>
@@ -6561,7 +6561,7 @@
         </entry>
         <entry>
           <string>NetName</string>
-          <string>INT_req</string>
+          <string>INT_cpu-_req</string>
         </entry>
       </elementAttributes>
       <pos x="1640" y="220"/>
@@ -6571,7 +6571,7 @@
       <elementAttributes>
         <entry>
           <string>NetName</string>
-          <string>INT_rqit</string>
+          <string>INT_req</string>
         </entry>
       </elementAttributes>
       <pos x="1940" y="240"/>
@@ -6834,7 +6834,7 @@
         </entry>
         <entry>
           <string>NetName</string>
-          <string>INT_acp</string>
+          <string>INT_cpu-_acp</string>
         </entry>
       </elementAttributes>
       <pos x="1220" y="-180"/>
@@ -7031,7 +7031,7 @@
         </entry>
         <entry>
           <string>NetName</string>
-          <string>INT_acp</string>
+          <string>INT_cpu-_acp</string>
         </entry>
       </elementAttributes>
       <pos x="2100" y="120"/>
@@ -7045,7 +7045,7 @@
         </entry>
         <entry>
           <string>NetName</string>
-          <string>INT_rqit</string>
+          <string>INT_req</string>
         </entry>
       </elementAttributes>
       <pos x="2080" y="80"/>
@@ -7059,7 +7059,7 @@
         </entry>
         <entry>
           <string>NetName</string>
-          <string>INT_rqit</string>
+          <string>INT_req</string>
         </entry>
       </elementAttributes>
       <pos x="2360" y="80"/>
