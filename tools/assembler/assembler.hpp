@@ -82,6 +82,7 @@ namespace assembler {
 			include,
 			ifndef,
 			ifdef,
+			_else,
 
 			define,
 			macro,
@@ -240,6 +241,7 @@ namespace assembler {
 				{ "#include<[^>\t\n]*>", TokenType::include },
 				{ "#ifndef", TokenType::ifndef },
 				{ "#ifdef", TokenType::ifdef },
+				{ "#else", TokenType::_else },
 
 				{ "#define", TokenType::define },
 				{ "#macro", TokenType::macro },
@@ -414,6 +416,7 @@ namespace assembler {
 			{ TokenType::include, "include" },
 			{ TokenType::ifndef, "ifndef" },
 			{ TokenType::ifdef, "ifdef" },
+			{ TokenType::_else, "else" },
 
 			{ TokenType::define, "define" },
 			{ TokenType::macro, "macro" },
@@ -594,7 +597,9 @@ namespace assembler {
 				UNTERMINATED_IF,         // #ifdef/#ifndef block still open at the end of the input
 				UNTERMINATED_DIRECTIVE,  // #define/#macro/macro call still incomplete at the end of the input
 				MACRO_ARG_COUNT_MISMATCH, // macro called with a different number of arguments than #macro declared
-				EXPECTED_MACRO_CALL      // macro that takes arguments used without NAME(...)
+				EXPECTED_MACRO_CALL,     // macro that takes arguments used without NAME(...)
+				UNEXPECTED_ELSE,         // #else with no open #ifdef/#ifndef
+				DUPLICATE_ELSE           // second #else in the same #ifdef/#ifndef block
 			};
 
 			inline const char* preprocessErrorName(int code) {
@@ -612,6 +617,8 @@ namespace assembler {
 				case PreprocessError::UNTERMINATED_DIRECTIVE: return "unterminated directive";
 				case PreprocessError::MACRO_ARG_COUNT_MISMATCH: return "wrong number of macro arguments";
 				case PreprocessError::EXPECTED_MACRO_CALL: return "expected ( after macro name";
+				case PreprocessError::UNEXPECTED_ELSE: return "#else without matching #ifdef/#ifndef";
+				case PreprocessError::DUPLICATE_ELSE: return "duplicate #else";
 				}
 				return "unknown error";
 			}
@@ -628,6 +635,8 @@ namespace assembler {
 
 				// opening #ifdef/#ifndef tokens of the blocks currently open (kept for error location)
 				std::vector<Token> ifOpen;
+				// whether each open block (parallel to ifOpen) has passed its #else
+				std::vector<bool> ifElse;
 				// directives opened inside a block being removed, so their #end isn't taken as the block's
 				int removeDepth = 0;
 
@@ -786,8 +795,18 @@ namespace assembler {
 							data->removeDepth--;
 						else {
 							data->ifOpen.pop_back();
+							data->ifElse.pop_back();
 							data->state = State::normal;
 						}
+						break;
+					// #else of the block being removed: keep the part after it
+					case TokenType::_else:
+						if (data->removeDepth)
+							break;
+						if (data->ifElse.back())
+							return (int)PreprocessError::DUPLICATE_ELSE;
+						data->ifElse.back() = true;
+						data->state = State::normal;
 						break;
 					default:
 						break;
@@ -864,6 +883,7 @@ namespace assembler {
 					case TokenType::ifdef:
 						data->invert = (it->type == TokenType::ifndef);
 						data->ifOpen.push_back(*it);
+						data->ifElse.push_back(false);
 						data->state = State::readIf;
 						it = tokens.erase(it);
 						break;
@@ -874,6 +894,19 @@ namespace assembler {
 						if (data->ifOpen.empty())
 							return (int)PreprocessError::UNEXPECTED_END;
 						data->ifOpen.pop_back();
+						data->ifElse.pop_back();
+						it = tokens.erase(it);
+						break;
+
+					// #else of a block whose condition was true: remove up to its #end
+					case TokenType::_else:
+						if (data->ifOpen.empty())
+							return (int)PreprocessError::UNEXPECTED_ELSE;
+						if (data->ifElse.back())
+							return (int)PreprocessError::DUPLICATE_ELSE;
+						data->ifElse.back() = true;
+						data->state = State::remove;
+						data->removeDepth = 0;
 						it = tokens.erase(it);
 						break;
 
@@ -3059,7 +3092,7 @@ namespace assembler {
 		}
 	}
 
-	const unsigned long long version = 416;
+	const unsigned long long version = 417;
 
 	namespace cache {
 		using u64 = unsigned __int64;

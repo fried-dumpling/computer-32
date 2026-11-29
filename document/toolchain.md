@@ -53,7 +53,7 @@ tools/
 - `#include<path>`: `handleReplace`가 `includeCallback`(소유형 `FunctionRef`, 람다를 힙에 복사)을 그 자리에서 호출해 파일을 읽고 lex + 공백 제거까지 끝난 토큰을 받아 바로 끼워 넣습니다. 지우기와 끼워 넣기는 한 호출 안에서 합니다(나눠 두면 `#include`가 마지막 토큰일 때 `erase()`가 `end()`를 돌려줘 끼워 넣기가 사라짐).
   - 경로는 `normalizePath`(`.`/`..` 접기, 출력 구분자 `\`)로 정규화해 `includedFiles`(set)에 넣고, 이미 있으면 `DUPLICATE_INCLUDE`(중복·순환·자기 자신 모두). 입력 파일은 `main`에서 `iotools::absolutePath`(cwd 기준)로 절대경로화.
   - 읽은 텍스트가 `\n`으로 안 끝나면 하나 붙여 줄 계산이 어긋나지 않게 합니다.
-- `#ifdef`/`#ifndef`/`#end`: `PreprocData::ifOpen`(열린 블록의 여는 토큰 스택)과 `removeDepth`(제거 중인 블록 안 중첩 지시어 깊이). 매크로 본문 안의 조건부는 확장 시점에 평가됩니다.
+- `#ifdef`/`#ifndef`/`#else`/`#end`: `PreprocData::ifOpen`(열린 블록의 여는 토큰 스택), `ifElse`(블록별로 `#else`를 지났는지)와 `removeDepth`(제거 중인 블록 안 중첩 지시어 깊이). `#else`는 제거 상태와 일반 상태를 서로 바꿉니다(깊이 0일 때만). 매크로 본문 안의 조건부는 확장 시점에 평가됩니다.
 - 매크로: 닫는 `)`에서 "쉼표가 있었거나 인자 토큰이 있으면" 마지막 인자를 넣고, 개수가 다르면 `MACRO_ARG_COUNT_MISMATCH`. 인자 0개 매크로는 `(` 없이도 즉시 확장, 인자 있는 매크로가 `(` 없이 오면 `EXPECTED_MACRO_CALL`. 확장은 `expandMacro()`.
 
 ### 3.3 문법

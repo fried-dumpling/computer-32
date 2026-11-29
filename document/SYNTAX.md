@@ -340,7 +340,7 @@ ex-6 – ex-11(값 6~11)는 예약이라 이름이 없습니다.
 - 같은 파일을 두 번 include하면 오류입니다. 순환이나 자기 자신 include도 같고, `a/../b.txt`처럼 표기만 다른 같은 경로도 포함됩니다.
 - 각 파일의 줄 번호는 따로 추적되므로, 오류 메시지는 해당 파일과 그 파일 안의 줄을 가리킵니다.
 
-### `#ifdef` / `#ifndef`
+### `#ifdef` / `#ifndef` / `#else`
 
 ```asm
 #ifndef IO_INC
@@ -350,10 +350,13 @@ ex-6 – ex-11(값 6~11)는 예약이라 이름이 없습니다.
 
 #ifdef DEBUG
     brk
+#else
+    nop
 #end
 ```
 
-- `#define`이나 `#macro`로 정의된 이름인지 검사합니다. 블록은 `#end`로 닫고, `#else`는 없습니다.
+- `#define`이나 `#macro`로 정의된 이름인지 검사합니다. 블록은 `#end`로 닫습니다.
+- `#else`는 블록당 하나까지 쓸 수 있고, 조건이 거짓일 때 `#else`부터 `#end`까지가 남습니다. 블록 밖의 `#else`나 두 번째 `#else`는 오류입니다.
 - 중첩할 수 있습니다. 조건이 거짓인 블록 안의 지시어는 실행되지 않습니다.
 - 매크로 본문 안에도 쓸 수 있고, 매크로가 **펼쳐지는 시점**에 평가됩니다.
 
@@ -439,7 +442,7 @@ global section       ; 이름 없는 섹션(.text / .data / .bss)
 
 | 단계 | 대표 오류 |
 |---|---|
-| preprocess | `duplicate include`, `invalid include path`, `macro argument out of range`, `wrong number of macro arguments`, `expected ( after macro name`, `expected identifier after #define`, `#end without matching #ifdef/#ifndef`, `#ifdef/#ifndef without matching #end`, `unterminated directive` |
+| preprocess | `duplicate include`, `invalid include path`, `macro argument out of range`, `wrong number of macro arguments`, `expected ( after macro name`, `expected identifier after #define`, `#end without matching #ifdef/#ifndef`, `#ifdef/#ifndef without matching #end`, `#else without matching #ifdef/#ifndef`, `duplicate #else`, `unterminated directive` |
 | parse | `unexpected token: <토큰>` (입력 끝이면 `<EOF>`) |
 | evaluate | `missing expression` (정의되지 않은 이름), `negative index` (`gen[-1]`), `register index out of range (0..24)` (`gen[25]`), `not constant` (데이터 크기가 상수가 아님), `invalid size` (음수 크기, 원소 크기가 0 이하이거나 전체 크기를 나누지 못함), `initializer too long` (목록 원소나 문자열이 크기보다 큼), `global symbol is not defined in this file`, `extern symbol is defined in this file`, `global section is not defined in this file` |
 | link | `invalid object file '<경로>'`, `undefined symbol '<이름>'`, `duplicate symbol '<이름>'`, `start label '<이름>' is not defined (use -start <label> or -raw)`, `start label '<이름>' is defined locally in more than one file (...); declare it global` |
