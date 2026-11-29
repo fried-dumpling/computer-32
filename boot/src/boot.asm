@@ -30,6 +30,7 @@
 #end
 
 .text
+_start:
     LSET(gen[23], ROM)
     LSET(gen[24], RAM)
 
@@ -41,6 +42,7 @@
     addi gen[1].32B, 4
     add gen[4].32B, gen[24].32B
 
+move_resume:
     ; program len
     ld.gen[1] gen[3].32B, 0
     addi gen[1].32B, 4
@@ -58,7 +60,14 @@ move_loop:
 
     cmp gen[1].32B, gen[3].32B
     RCJMP(neg, move_loop)
+
 move_end:
+    ; check if next program exist
+    ld.gen[1] gen[0].32B, 0
+    ; next program load & start addr skip
+    addi gen[1].32B, 8
+    cmpi gen[0].32B, 0
+    RICJMP(zero, move_resume)
 
     ; main program entry
     block
