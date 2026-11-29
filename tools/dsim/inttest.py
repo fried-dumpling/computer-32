@@ -3,7 +3,7 @@
 
   python tools/dsim/inttest.py [-j N] [-seeds 1,2,3] [-nobuild] [-snap] [-full] [-nolimit] [-stall N]
                                [-oneshot] [group...]
-  group : ext prec sled misp flc iret iret2 sys sysprev sysirq nest wpsys sysmem user sys0 tbl fault align
+  group : ext prec sled misp flc iret iret2 sys sysprev sysirq nest wpsys sysmem user sys0 tbl fault align getabs
           (default all). Output: program/build/dsim/int/
 
 The emulator has no interrupts, so each item is compared with values from ISA.md 2.2, not
@@ -57,13 +57,14 @@ START = "6:R=0;10:S=1;16:S=0"
 TAP = "cpu-32.dig:PCS=PC,com1,com2,INT_req=INT_req"
 
 PROGRAMS = ["ext", "prec", "sled", "misp", "flc", "iret", "iret2", "iretpre", "sys", "sysprev", "sysirq",
-            "nest", "wpsys", "sysmem", "user", "sys0", "tbl", "fault", "align"]
+            "nest", "wpsys", "sysmem", "user", "sys0", "tbl", "fault", "align", "getabs"]
 # programs that are also built as variants: image int_<name>_<tag> from a wrapper in OUT
 # that #defines the given line and includes the program (dasm has no -D)
 VARIANTS = {"sysprev": {f"p{n}": f"NPAD {n}" for n in range(24)},
             "iretpre": {f"c{k}": f"C{k} 1" for k in range(8)},
             "fault": {**{f"s{k}": f"FSTART s{k}\n#define FONE 1" for k in range(1, 7)}, "wp": "FSTART r6"},
-            "align": {**{f"s{k}": f"FSTART s{k}\n#define FONE 1" for k in range(1, 5)}, "wp": "FSTART r4"}}
+            "align": {**{f"s{k}": f"FSTART s{k}\n#define FONE 1" for k in range(1, 5)}, "wp": "FSTART r4"},
+            "getabs": {"b0": "PB 0"}}
 SYSPREV = ["st", "set", "addi", "nop", "set+nop", "mispredicted loop exit", "jmp.one",
            "predicted not-taken jmp.zero", "ld", "cmpi", "loop exit+nop", "loop exit+set"]
 IRETPRE = ["st", "nop", "set", "4 nops", "ld", "ld ld (int_nest)", "ld ld", "st st .. ld ld"]
@@ -904,10 +905,57 @@ def t_align(rep, pool, a):
              f"output {r.text[r.text.find('K'):][:96]!r}, stop [{r.tail.strip()[:50]}]")
 
 
+def getabs_want(src, width, pb, limit=0x5000):
+    """(dest, flag) of getabs (ISA.md 5 "getabs"): flag = one | zero (any fault) | neg (page: the access
+    reaches the limit or crosses 4KB) | pos (addr: not aligned to the width)"""
+    end = src + width - 1
+    page = end >= limit or (src >> 12) != (end >> 12)
+    addr = src % width != 0
+    flag = 0x40 | (1 if page or addr else 0) | (2 if page else 0) | (4 if addr else 0)
+    return (src + pb) & 0xFFFFFFFF, flag
+
+
+GETABS_SRC = [0x1234, 0x4FFC, 0x4FFD, 0x4FFE, 0x4FFF, 0x5000, 0x0FFD, 0xFFFFF000, 0x6001]
+GETABS_MODES = [("W", "32B", 4), ("S", "16L", 2), ("B", "8L", 1), ("H", "8H", 1)]
+
+
+def t_getabs(rep, pool, a):
+    """int_getabs: getabs in kernel for each dest mode and src (pbase 0x8000; variant b0: pbase 0, .32B
+    only), and getabs in user (privilege fault id 4, dest not written). neg is not compared when pos is set."""
+    names = ["full", "b0"]
+    runs = dict(zip(names, pool.map(lambda v: sim("getabs" if v == "full" else f"getabs_{v}", a.seeds[0]), names)))
+    keys = iter("abcde")
+    for v, pb in (("full", 0x8000), ("b0", 0)):
+        r = runs[v]
+        # the text has no newlines: a mode letter, then its cases "<tag><dest> <flag> "
+        lines = dict(re.findall(r"([WSBH])((?:[a-i][0-9A-F]{8} [0-9A-F]{8} )+)", r.text))
+        for tag, md, width in GETABS_MODES:
+            if v == "b0" and tag != "W":
+                continue
+            got = re.findall(r"([a-i])" + HEX + HEX, lines.get(tag, ""))
+            bad = []
+            for (t, d, f), src in zip(got, GETABS_SRC):
+                wd, wf = getabs_want(src, width, pb)
+                mask = 0xFD if wf & 4 else 0xFF         # pos set: neg is meaningless
+                if hx(d) != wd or hx(f) & mask != wf & mask:
+                    bad.append(f"{t} {src:x}: {d} {f} want {wd:08X} {wf:02X}")
+            rep.item(f"25{next(keys)}", f"getabs .{md}, pbase {pb:#x}: dest = src + pbase (32 bits), "
+                     f"flag zero/neg/pos for {len(GETABS_SRC)} addresses",
+                     len(got) == len(GETABS_SRC) and not bad,
+                     "; ".join(bad) or f"{len(got)} cases, stop [{r.tail.strip()[:50]}]")
+    r = runs["full"]
+    m = re.match(r"L" + HEX, r.text)
+    ug = hx(m.group(1)) if m else 0
+    mv = re.search(r"V" + HEX + HEX + "E", r.text)
+    rep.item("25f", "getabs in user: privilege fault (id 4), R = the getabs, dest not written",
+             bool(m and mv and hx(mv.group(1)) == ug and hx(mv.group(2)) == SENT),
+             f"want V{ug:08X} {SENT:08X}; output {r.text[r.text.find('V'):][:40]!r}")
+
+
 TESTS = {"ext": t_ext, "prec": t_prec, "sled": t_sled, "misp": t_misp, "flc": t_flc, "iret": t_iret,
          "iret2": t_iret2, "iretpre": t_iretpre, "sys": t_sys, "sysprev": t_sysprev, "sysirq": t_sysirq, "nest": t_nest,
          "wpsys": t_wpsys, "sysmem": t_sysmem, "user": t_user, "sys0": t_sys0, "tbl": t_tbl,
-         "fault": t_fault, "align": t_align}
+         "fault": t_fault, "align": t_align, "getabs": t_getabs}
 
 
 def lock_out():
