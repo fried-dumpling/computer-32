@@ -21,7 +21,7 @@
 - **user**: `add` ~ `wait` (00–74), `syscall` (76)
 - **kernel**: `halt` (75), `iret` 이후 (77–FF)
 - 2026-11-16 시트에서 `syscall`이 user가 되었습니다. user가 kernel로 들어가는 유일한 진입로이기 때문입니다. opcode는 그대로 76이라 kernel 구간(75–FF) 가운데에 user 명령이 하나 끼어 있습니다.
-- `cache`와 `atom`을 user로 옮길지는 보류입니다(2.2절 "미정").
+- `cache`와 `atom`을 user로 옮길지는 보류입니다(2.2절 "미정"). 회로에서는 7E/7F가 아직 kernel로 표시되지 않습니다(2.2절 "권한 검사").
 
 ## 2. 레지스터
 
@@ -179,13 +179,22 @@
   - 그래서 커널은 `int_vec[0]`을 반드시 설정해야 합니다. 설정하지 않으면 리셋값 0, 즉 주소 0으로 갑니다.
   - 테스트는 `int_sys0` 21a/21b입니다.
 - id 0으로 들어가는 그 밖의 경로(mask = 1일 때의 동기 예외 등)는 미정입니다(아래 "미정").
-- 외부 IRQ 선이 어떤 id를 쓰는지(테스트는 id 3)와 atomic abort 등 다른 동기 예외의 id는 미정입니다.
+- fault id (2026-11-25, alignment는 11-27). 복귀 PC(R)는 fault를 낸 명령 자신이고, fault 난 `ld`/`st`는 레지스터와 메모리를 바꾸지 않습니다(`inttest` 23, 24).
 
-### 권한 검사 (회로 상태, 2026-11-18)
+  | id | fault | 원인 |
+  |---|---|---|
+  | 3 | page fault | MMU base-limit 밖 접근(`ld`/`st`, fetch). 지금은 limit fault이고 페이징은 없음 |
+  | 4 | privilege fault | user에서 kernel 명령 실행(아래 "권한 검사") |
+  | 5 | alignment fault | half가 홀수 주소, word가 4의 배수가 아닌 주소(3절) |
 
-- issue 디코드가 `ISS_kernel`을 냅니다. 1인 것은 75(halt, 74 wait는 0), 77, 78/79, 7A/7B, 7C입니다. 76(`syscall`)은 0입니다.
-- 7D(`getabs`), 7E(`flush`/`inval`), 7F(`atom`)는 1절의 "77–FF kernel"과 달리 kernel로 표시되지 않습니다. `cache`/`atom`을 user로 옮길지는 보류 중입니다(아래 "미정").
-- 검사는 아직 배선되지 않았습니다. `ISS_kernel`을 받는 곳이 없고, 검사 게이트(`And@-500,2320` = `¬mode ∧ DP_ker`)의 `DP_ker`는 PullDown만 있으며, 결과는 `privilege-fault` LED로만 갑니다. 그래서 user에서 kernel 명령을 실행해도 trap이 나지 않습니다.
+- 외부 IRQ 선이 어떤 id를 쓰는지(테스트는 id 3, 4)와 atomic abort 등 다른 동기 예외의 id는 미정입니다. 테스트의 IRQ id 3, 4는 page/privilege fault와 같은 번호이므로 정할 때 나눠야 합니다.
+- 아직 정하지 않은 것: 같은 사이클에 겹친 fault의 우선순위, `syscall`/`iret` 중 data fault(회로가 처리하지 않음).
+
+### 권한 검사 (회로 상태, 2026-11-29)
+
+- issue 디코드가 `ISS_kernel`을 냅니다. 1인 것은 75(halt, 74 wait는 0), 77, 78/79, 7A/7B, 7C, 7D(`getabs`, 2026-11-29)입니다. 76(`syscall`)은 0입니다.
+- 7E(`flush`/`inval`), 7F(`atom`)는 1절의 "77–FF kernel"과 달리 kernel로 표시되지 않습니다. `cache`/`atom`을 user로 옮길지는 보류 중입니다(아래 "미정").
+- 검사는 배선되어 있습니다(kernel 브랜치, 2026-11-25). user에서 kernel 명령을 실행하면 그 명령은 실행되지 않고 privilege fault(id 4)로 진입합니다. 오경로의 kernel 명령은 trap하지 않습니다(`inttest` 23c, 23e, 23g).
 
 ### 진입 (하드웨어, commit 경계)
 
@@ -235,7 +244,7 @@ int-level = int-tmplv        ; level, mask, mode(ker) 복원
 
 ### 미정
 
-- atomic abort 등 동기 예외용 고정 id 대역. `syscall`은 id 1, id 0은 비상용으로 정해짐("고정 id"). `syscall`의 level은 `int_pri[1]`로 커널이 정함. `syscall`의 user 분류는 2026-11-16 시트로 정해짐(1절)
+- atomic abort 등 동기 예외용 고정 id 대역. `syscall`은 id 1, id 0은 비상용, fault는 3/4/5로 정해짐("고정 id"). `syscall`의 level은 `int_pri[1]`로 커널이 정함. `syscall`의 user 분류는 2026-11-16 시트로 정해짐(1절)
 - `cache`와 `atom`을 user로 옮길지(보류)
 - 동기 예외(fault, `syscall`)는 미룰 수 없습니다. 그래서 mask와 상관없이 처리하는 규칙이 필요합니다. 전에는 mask = 1인 상태에서 생기면 `panic-vec`(double fault)으로 가자는 제안이었는데, 시트에서 `panic-vec`이 없어져 다른 규칙이 필요합니다. id 0을 이 용도로 남겨 두었습니다(2026-11-18). level 0 칸 요청이 id 0(level 31)으로 진입하는 것은 정해졌습니다(2026-11-19, "고정 id"). mask = 1인 상태의 동기 예외가 id 0으로 어떻게 진입하는지(mask와 상관없이 강제 진입하는지)는 남았습니다.
 - `int-prev`(이전 mode/level, 읽기 전용 EXT)는 `int-tmplv`가 같은 역할을 하므로 필요 없어 보입니다. syscall 핸들러는 `int-tmplv`의 `ker`로 호출한 쪽이 user였는지 알 수 있습니다.
@@ -261,7 +270,8 @@ int-level = int-tmplv        ; level, mask, mode(ker) 복원
   | `8H`, `S8H` | 15:8 | `set .8H 0x34` → `FFFF34FF`, `set .S8H 0xBC` → `FFFFBCFF` |
 
   - `set`에서는 `S16L`/`S8L`/`S8H`가 `16L`/`8L`/`8H`와 같게 동작합니다. 부호 확장은 하지 않습니다.
-- `ld`/`st`에서는 레지스터 모드가 메모리 접근 폭입니다(회로의 `D_MD` = 모드 하위 2비트). 메모리는 바이트 주소 + 리틀엔디안이고, 정렬되지 않은 주소도 됩니다. 2026-10-17에 회로에서 확인했습니다.
+- `ld`/`st`에서는 레지스터 모드가 메모리 접근 폭입니다(회로의 `D_MD` = 모드 하위 2비트). 메모리는 바이트 주소 + 리틀엔디안입니다(2026-10-17 회로 확인).
+  - **자연 정렬** (2026-11-27): half(`16L`)는 짝수 주소, word(`32B`)는 4의 배수 주소, byte(`8L`/`8H`)는 어디나 됩니다. 아니면 alignment fault(id 5, 2.2절 "고정 id", `errors.md` 58번)입니다. 처음 확인 때(10-17)는 비정렬 접근도 됐습니다. 에뮬레이터는 정렬을 검사하지 않습니다.
   - `ld R.32B` = word, `ld R.16L` = R[15:0]에 half, `ld R.8L` = R[7:0]에 byte, `ld R.8H` = R[15:8]에 byte. 부분 load는 나머지 비트를 **유지**합니다(`0xFFFFFFFF`에 `ld .8L` → `0xFFFFFF22`). 0으로 확장하려면 먼저 `set R.32B, 0`을 합니다.
   - `st R.16L` / `st R.8L` / `st R.8H`는 R[15:0] / R[7:0] / R[15:8]을 그 폭(2 / 1 / 1바이트)만큼만 씁니다. 처음에는 store의 `D_MD`가 항상 0이라 4바이트를 썼는데, 회로를 고친 뒤 2026-10-18에 다시 확인했습니다(`0xAAAAAAAA`에 `st .8L 0x34` at +1, `st .8H` at +3 → `12AA34AA`).
 
@@ -298,7 +308,7 @@ ALU 명령(`add`–`testi`, op 00–19)은 모두 bit 00–05를 씁니다. 명�
 - carry in을 쓰는 명령: `addc` = a + b + carry, `subc` = a − b − carry(carry = borrow), `shiftlc`/`shiftrc` = 비는 bit를 **모두** carry로 채움. 1 bit shift면 보통의 다중 word shift가 되고, 4 bit면 `0x10 shiftlc 4`(carry 1) → `0x10F`입니다.
 - 다중 word: 64 bit 덧셈은 `add lo` → `addc hi`, 뺄셈은 `sub lo` → `subc hi`, 1 bit shift는 `shiftl lo` → `shiftlc hi`, `shiftr hi` → `shiftrc lo`입니다. 사이에 `mov`/`set`/`ld`/`st`/`push`/`pop`이 있어도 carry가 남습니다.
 - carry를 직접 정하려면 `set R, 0` 뒤에 `cmpi R, v`(v = 0이나 1)를 씁니다. 0 − 1은 borrow라서 carry = 1입니다.
-- `pop flag` 바로 뒤의 ALU 명령(사이에 `nop`만 있어도)은 pop한 carry를 보지 못하고, 그 명령이 쓴 flag도 pop한 값에 덮입니다(2026-11-27 dsim). 실제 명령이 하나 이상 끼면 맞습니다.
+- `pop flag` 바로 뒤의 ALU 명령도 pop한 carry를 보고, 그 명령의 flag가 남습니다. 11-27에는 둘 다 틀렸고 11-28에 고쳤습니다(`errors.md` 59번, `program/test/flagpop.asm`).
 
 ## 5. 명령어
 
@@ -369,13 +379,13 @@ ALU 명령(`add`–`testi`, op 00–19)은 모두 bit 00–05를 씁니다. 명�
 |---|---|---|---|---|---|
 | 75 | `halt` | u.u | | | CPU 정지 |
 | 76 | `syscall` | u.u | | | 시스템 콜 트랩. **user 명령** (2026-11-16, 1절) |
-| 77 | `iret` | u.u | | | PC = mem[istack], istack += 4. IPU가 level과 mode를 복원(2.2절) |
+| 77 | `iret` | u.u | | | PC = mem[istack], istack += 4, `int-level` = `int-tmplv`(level, mask, mode 복원, 2.2절) |
 | 78 | `interld` | dest | u.u | md\|id | md=0: dest = int_vec[id], md=1: dest = int_pri[id] |
 | 79 | `interst` | base | imm (0~255) | md\|id | md=0: int_vec[id] = base + imm, md=1: int_pri[id] = base + imm |
 | 7A | `ldexp` | dest | u.u | id (EXT) | dest = ext[id] |
 | 7B | `stexp` | src | u.u | id (EXT) | ext[id] = src |
 | 7C | `pctl` | u.u | | en/dis | 페이징 켜기/끄기 |
-| 7D | `getabs` | dest | src | u.u | dest = src의 절대(물리) 주소 |
+| 7D | `getabs` | dest | src | u.u | dest = src의 절대(물리) 주소, fault는 flag로 (아래 "`getabs`") |
 | 7E | `cache` | base | m (부호 있는 8비트) | id | cache[base + m] flush 또는 inval |
 | 7F | `atom` | u.u | | len | 뒤따르는 len개 명령어를 원자적으로 실행 |
 | 80–FF | `nop` | u.u | | | ISA 확장용 예약 |
@@ -397,13 +407,32 @@ byte 3:
 - `int_pri`는 4비트(0~15)입니다.
   - 2.2절 수락 조건상 **pri = 0인 id는 수락되지 않습니다**. 그래서 id별 disable에 별도 모드가 필요 없습니다.
   - `R[base] + imm`이 15를 넘을 때 하위 4비트를 쓸지, trap으로 처리할지는 미정입니다.
-- 두 명령 모두 kernel 전용이라 user에서 실행하면 trap입니다(회로는 아직 trap하지 않음, 2.2절 "권한 검사").
+- 두 명령 모두 kernel 전용이라 user에서 실행하면 privilege fault(id 4)입니다(2.2절 "권한 검사").
 - 실행 시점:
   - `interst`는 retire 시점에 실행합니다. 예외와 인터럽트를 retire에서 인식하는 방침과 같습니다.
   - `interld`는 앞선 `interst`보다 먼저 추측 실행하면 안 됩니다. 레지스터가 아닌 대상에 대한 RAW라서, `ldexp`/`stexp`처럼 직렬화합니다.
 - `int_vec`/`int_pri`는 level과 mask처럼 IPU에 둡니다. 그래서 두 명령은 IPU로 가는 요청입니다.
 - 어셈블러 문법: `interst R, m, vec | id`, `interld R, pri | id`. `cache`의 `L1I | L1D`처럼 `|`를 쓰고, md를 먼저 씁니다(`SYNTAX.md`). pseudo-mnemonic은 없습니다.
 - 고정 id: `syscall` = 1, 0 = panic/비상용(2026-11-18, 2.2절 "고정 id"). atomic abort 등은 미정입니다.
+
+### `getabs` (2026-11-29)
+
+kernel이 user 주소를 user mode의 base-limit으로 계산합니다. 메모리에는 접근하지 않습니다.
+
+- 접근 폭은 **dest 레지스터의 mode**로 정합니다(`.32B` = 4 byte, `.16L` = 2, `.8L`/`.8H` = 1). 이 폭으로 limit 검사와 정렬 검사를 합니다(ld/st와 같은 규칙: half는 짝수, word는 4의 배수).
+- dest에는 mode와 상관없이 항상 32비트로 씁니다: `dest = src + p-base`. fault일 때도 dest는 덮어쓰므로, `zero`가 1이면 dest 값을 쓰지 않습니다.
+- 예외를 내지 않고 결과를 flag에 씁니다. 다른 flag bit는 0입니다(`one`만 1).
+
+| flag | 뜻 |
+|---|---|
+| `zero` | fault가 하나라도 있음 |
+| `neg` | page-fault (limit 밖, limit 자체도 밖) |
+| `pos` | addr-fault (정렬 위반) |
+
+- **`pos`가 1이면 `neg`는 무시합니다.** MMU의 base-limit 검사는 4KB 경계를 건너는 접근도 걸러서, 정렬이 안 맞아 경계를 건너는 접근은 limit 안이어도 `neg`가 같이 뜹니다(예: `.32B` 0x0FFD → zero/neg/pos). 나중에 경계를 건너는 접근을 지원하지 않게 될 수 있으므로, 이때의 `neg`는 의미 없는 값으로 봅니다.
+- kernel 명령입니다(`ISS_kernel` = 1). user에서 실행하면 privilege fault(id 4)입니다.
+- 인코딩은 `7D dest src 00`입니다. src는 byte 2이고, 주소 계산에서 offset은 0입니다.
+- 확인: dsim, `program/build/dsim/int/int_getabsf*`, `int_getabsm*` (p-base 0 / 0x8000, p-limit 0x5000, mode 4가지).
 
 ### `cache` 명령의 id 바이트
 

@@ -1,6 +1,6 @@
 # TODO
 
-> `todo.txt`를 정리한 문서입니다(원본은 그대로 둠). 상태는 2026-10-23 기준 저장소 내용과 대조했고, 2026-11-05에 다시 갱신했습니다. 회로 버그 기록은 `document/errors.md`.
+> `todo.txt`를 정리한 문서입니다(원본은 그대로 둠). 상태는 2026-10-23 기준 저장소 내용과 대조했고, 2026-11-05, 11-29에 다시 갱신했습니다. 회로 버그 기록은 `document/errors.md`.
 > - `[x]` 완료 · `[~]` 진행 중 / 부분 완료 · `[ ]` 미착수 · `(?)` 코드로 확인되지 않아 직접 확인 필요
 > - 이 탭에는 해야 할 일만 둡니다. 끝난 일과 설계 기록은 아래 [완료](#완료) 탭에 있습니다.
 
@@ -11,14 +11,14 @@
 | 어셈블러 | 거의 완료 | `#include`, `#ifdef`, `#ifndef` 구현됨 (`document/SYNTAX.md` §include/ifdef). 확장 레지스터 ex-0 – ex-5 전부 지원(2026-11-16 시트). `interst`/`interld`, 11-05 버그 수정 3건 반영, `bin/dasm.exe` 교체됨. ABI 별칭과 `jp`/`jpi`/`break`는 미정 (아래 "다음 목표 3") |
 | 링커 | 동작 | 다중 오브젝트 링크, 8바이트 헤더 / `-raw` / `-start`. jmp 축소 최적화는 미구현 (선택 사항) |
 | ISA 정리 | 완료 | `ISA.md`, `assembler.hpp`에 NMI / trap-flag 흔적 없음 |
-| 인터럽트 | 진행 중 | IRQ 진입, `iret`, `syscall`(id 1), `interst`/`interld`, `ldexp`/`stexp`가 CPU + IPU에서 동작 (`inttest` PASS 43, XFAIL 2, 11-19). XFAIL은 20b/20c(권한 검사·ker, kernel 브랜치). level 0 칸 요청은 id 0으로 진입(21b) |
-| 메모리 (ld/st buffer) | 대부분 해결 | queue → age matrix 전환 완료 (6b8b02b). outstanding 요청 (e9e045d, buff-outstanding). 남은 버그는 아래 "회로 에러" |
-| 메모리 바이트 주소 / 리틀엔디안 | 다시 확인 필요 | ld/st 폭, `set` 모드 회로 확인 (2026-10-18). 메모리 쓰기는 맞음(11-06 다시 읽어 확인). `st .8L/.16L/.8H` 직후 더 넓은 load가 받는 forward 값만 틀림(`errors.md` 17번) |
+| 인터럽트 | 진행 중 | IRQ 진입, `iret`, `syscall`(id 1), `interst`/`interld`, `ldexp`/`stexp`, page/privilege/alignment fault(id 3/4/5)가 CPU + IPU에서 동작 (`inttest` PASS 58, 11-28). level 0 칸 요청은 id 0으로 진입(21b). 남은 것은 mask = 1일 때의 동기 예외, 타이머 (아래 "다음 목표 5") |
+| 메모리 (ld/st buffer) | 대부분 해결 | queue → age matrix 전환 완료 (6b8b02b). outstanding 요청 (e9e045d, buff-outstanding). store-buffer forward 폭·offset 수정 (`errors.md` 54~57, 11-27). 남은 일은 아래 "회로 에러" |
+| 메모리 바이트 주소 / 리틀엔디안 | 동작 | ld/st 폭, `set` 모드 회로 확인 (2026-10-18). 부분 store 뒤 넓은 load의 forward 수정(17·55번, 11-27). 자연 정렬, 비정렬은 fault 5 (58번) |
 | 외부 RAM / ROM, boot-sequence | 동작 | boot ROM → 외부 ROM의 프로그램을 RAM으로 복사 → 실행. add_terminal, io_harness, calc, picalc 회로에서 통과 (2026-10-18) |
 | forwarding | 설계 중 | 아래 "다음 목표" 1. forward-arbiter 설계 메모(2026-11), `forward-test` 브랜치 WIP |
 | PC-mux | 완료 | 우선순위 인코더 + 단일 mux |
 | 클럭 | 완료 | CPU 전체를 한 클럭 에지로 (bf78b59, 11-01) |
-| MMU | 진행 중 | `MMU-BL.dig`(base-limit), `MMU-D.dig`(MMU 2개, 임시) 연결, "MMU works somewhat" (87711cc) |
+| MMU | 진행 중 | `MMU-BL.dig`(base-limit), `MMU-D.dig`(MMU 2개, 임시) 연결. limit fault = page fault(id 3, 11-25), `getabs`(11-29). 페이징 / TLB 없음 |
 | IPU / cache / 멀티채널 RAM | 미착수 | |
 | Git / 저장소 | 거의 완료 | 병합, 문서·중복 정리, 레포 밖 정리 완료. GitHub archive와 빌드 산출물 결정 남음 (아래 "다음 목표" 4) |
 
@@ -66,7 +66,7 @@ FU 결과를 대기 중인 명령에 바로 넘겨서 ready가 되기까지 걸�
 - [ ] `ISA.md` 2.2절 나머지: 중첩 ISR에서 `int-tmplv` 저장/복원 순서와 ISR 예제, 진입 때 하드웨어가 `ker`/mask를 어떻게 정하는지, `iret`이 IPU 응답을 기다려야 하는지
 - [ ] `panic-vec` 대신 mask = 1일 때 동기 예외(double fault) 처리 규칙
 - [x] `syscall`이 user가 됨(76): 회로 디코드는 75–FF를 묶지 않고 명령별로 `ISS_kernel`을 냄. 76은 0 (11-18 확인)
-- [ ] 7D(`getabs`)/7E(`flush`/`inval`)/7F(`atom`)는 회로에서 kernel이 아님. `ISA.md` 1절 "77–FF kernel"과 다름 — 회로에 넣을지, 문서를 고칠지 결정 (`cache`/`atom` user 여부 보류와 같이)
+- [ ] 7E(`flush`/`inval`)/7F(`atom`)는 회로에서 kernel이 아님(7D `getabs`는 2026-11-29 kernel). `ISA.md` 1절 "77–FF kernel"과 다름 — 회로에 넣을지, 문서를 고칠지 결정 (`cache`/`atom` user 여부 보류와 같이)
 
 ### 4. Git / 저장소 정리
 병합과 문서 정리는 완료(아래 완료 탭). 남은 일:
@@ -75,7 +75,7 @@ FU 결과를 대기 중인 명령에 바로 넘겨서 ready가 되기까지 걸�
 - [ ] (선택) `log/` 히스토리 제거: 작업 폴더에선 111MB지만 압축돼 사본에서 지워 봐도 pack 크기가 거의 그대로였음. 히스토리 재작성 + force push가 필요해 보류
 
 ### 5. 커널 개발 전에 필요한 computer 기능 (2026-11-26 점검)
-`kernel` 브랜치 기준. syscall / `iret` / fault(id 3, 4) 진입은 `inttest` 전부 통과(11-25). 순서 제안: ③·④ → ① → 도구(에뮬레이터) → 첫 커널은 base-limit MMU로.
+`kernel` 브랜치 기준. syscall / `iret` / fault(id 3, 4, 5) 진입은 `inttest` 전부 통과(11-25, alignment는 11-27, 11-28 PASS 58). 순서 제안: ③·④ → ① → 도구(에뮬레이터) → 첫 커널은 base-limit MMU로.
 
 필수:
 - [ ] ① **타이머 인터럽트**: 시간마다 IRQ를 내는 장치가 없음. `computer-32-test`의 외부 IRQ는 테스트 입력 `I-in`(→ `RS-64`)뿐이라 선점형 스케줄링 불가
@@ -87,7 +87,7 @@ FU 결과를 대기 중인 명령에 바로 넘겨서 ready가 되기까지 걸�
 - [ ] ④ **illegal-instruction trap**: 80–FF가 `nop`으로 실행되어 잘못된 곳으로 점프해도 trap이 나지 않음. `brk`를 trap으로 만들지도 같이 결정
 
 있으면 좋음:
-- [ ] `getabs`(7D) / `cache`(7E) / `atom`(7F): `cpu-32`에 관련 net이 없음(미구현으로 보임). 단일 코어 커널은 `int-level` mask로 임계 구역을 만들 수 있어 처음엔 없어도 됨. 사용자 lock은 `atom` 또는 syscall 필요
+- [ ] `cache`(7E) / `atom`(7F): `cpu-32`에 관련 net이 없음(미구현으로 보임). `getabs`(7D)는 구현됨(2026-11-29, `ISA.md` 5절). 단일 코어 커널은 `int-level` mask로 임계 구역을 만들 수 있어 처음엔 없어도 됨. 사용자 lock은 `atom` 또는 syscall 필요
 - [ ] 키보드 IRQ: 지금은 polling만. 있으면 입력 대기 중 다른 프로세스 실행 가능
 - [ ] 저장 장치: 없음. 사용자 프로그램은 커널과 함께 `rom.bin`에 넣어야 함 (첫 커널엔 충분)
 - [ ] 남은 회로 문제: `errors.md` 35번 남은 부분(syscall 수락 때 IRQ line 0 clear), 안 쓰는 핀 `INT_ker` / Ground인 `INT_vstr`·`INT_pstr`·`INT_ret` 정리
@@ -125,7 +125,7 @@ FU 결과를 대기 중인 명령에 바로 넘겨서 ready가 되기까지 걸�
 - [x] `iret` — `inttest` 7a~7c PASS (11-16, `errors.md` 19~22)
 - [x] ~`syscall` — 진입·복귀는 8a, 8b PASS (11-18, id 1, `errors.md` 23~24). "IPU가 가져갈 때까지 다른 인터럽트 마스크"는 테스트 없음
 - [x] 외부 IPU 연결 — `computer-32-test.dig`(CPU + `IPU-test.dig`)에서 IRQ, `syscall`, `interst`/`interld` 동작
-- [x] 권한 검사 배선 (kernel 브랜치에서 다른 exception과 함께, 20b/20c): `ISS_kernel` → `DP_ker`(dispatch로 전달), `privilege-fault`를 TRAP으로 (지금은 LED만, `ISA.md` 2.2 "권한 검사")
+- [x] 권한 검사 배선 (kernel 브랜치에서 다른 exception과 함께): `ISS_kernel` → `DP_ker`(dispatch로 전달), `privilege-fault`를 TRAP으로. privilege fault id 4 (11-25, `inttest` 20b, 23c/23e/23g, `ISA.md` 2.2 "권한 검사")
 - [~] id 0(panic/비상용) 진입 규칙과 회로 — level 0 칸 요청은 IPU가 id 0(level 31, `int-level` 0x9f, 복귀 PC = 다음 word)으로 바꿔 진입 (11-19, 21b PASS, `ISA.md` 2.2 "고정 id"). mask = 1일 때 동기 예외의 id 0 진입은 남음 (kernel 브랜치)
 - [x] 인터럽트 테스트에서 나온 버그 고치기 (`errors.md` 25~31): fetch hold(반환 PC +4), 공용 stack 가산기 mux, 진입 때 `int-level`/`int-tmplv`, `syscall` 직전 IRQ 유실, 연속 `syscall`의 `iret`, `ld ; ld ; iret` stall
 - [x] level 0 칸으로 `syscall`했을 때의 동작 정하기 — id 0으로 진입, R = `syscall` 다음 word (11-19, `int_sys0`에 id 0 handler 추가, 21b PASS)
@@ -133,11 +133,11 @@ FU 결과를 대기 중인 명령에 바로 넘겨서 ready가 되기까지 걸�
 - [x] CLR(flush) priority 정리 — 예전 안은 JPU / MEM-FL > ERR(TRAP) > INT, 새 안(`todo.txt` "## flush")은 **ECLR > INT > JPU/MEM**
   - 영역: dispatch(issue, disp) / process(JPU·MEM: disp~commit) / commit(INT: com2, ECLR: com1~com2)
   - id 나이: issue > disp > processing > com2 > com1 (위가 새 것)
-  - 작업 중 (미커밋): `flush-mux`에 `E_acp`, `id-manager-debug`에 `eclr` 출력, 새 `components/inst-sfcomp.dig`(A/B id·ep 비교 → `A_new`, `B_eq`)
+  - 10-23 작업본에서 `id-manager`의 `eclr` 출력과 `components/inst-sfcomp.dig`(A/B id·ep 비교 → `A_new`, `B_eq`, 지금 cpu-32에서 씀)가 들어감. `flush-mux`의 `E_acp`는 지금 회로에 없음
 ##### TRAP 재구성 후속 (2026-10-23, forward-test에서 가져옴)
 forward-test의 TRAP 처리, exld/st 디코드(BLOCK·UMM 추가), `Fl_INT` → com1, `flush-mux`(trap 입력 제거, `clr_sel` 4비트), `id-manager-debug`, `regFile4`를 dev로 가져옴. 이전 회로는 `components/legacy/flush-mux-old.dig`, `components/legacy/trap-ref-old.dig`(dev 508f47c의 TRAP 블록).
 - [x] `syscall` 뒤 명령이 지워지는지 확인 — `int_sys` 출력 `L… AH… hBCE`: `syscall` 뒤 `B`가 핸들러보다 먼저 나오지 않고 복귀 뒤 한 번만 나옴 (11-18)
-- [ ] `runtests.sh`의 `_nh` 우회와 knownbug 주석 정리, `selfflush`/`haltbr`를 T 배열에 넣을지 결정 — halt 문제는 재현 안 됨, CLAUDE.md에서 삭제함 (11-07)
+- [ ] `runtests.sh`의 `_nh` 우회(calc, picalc, fill)와 knownbug 주석("halt after a branch") 정리, `haltbr`를 T 배열에 넣을지 결정 — halt 문제는 재현 안 됨, CLAUDE.md에서 삭제함 (11-07). `selfflush`는 T 배열에 들어갔고, knownbug는 17번 수정으로 SAME (11-27)
 - [ ] `id-manager-debug` ECLR 우선순위: 두 commit 슬롯 모두 에러면 com2를 고르고 com1 commit을 막음 (dev는 com1 우선). 의도 확인
 - [x] `Fl_INT`가 com1 기준으로 바뀜 — 인터럽트 flush id/ep가 맞는지 확인 (`inttest` 3a/3b/5 정밀 진입 PASS)
 - [x] syscall / iret / trap 회귀 테스트 프로그램 작성 — `program/test/interrupt/int_*.asm` + `tools/dsim/inttest.py`. 추가 케이스는 위 "인터럽트 테스트 추가"
@@ -174,7 +174,7 @@ CPU 쪽:
 - ABI: `at` = `gen[21]`(1개), `kt0`/`kt1` = `gen[22]`/`gen[23]`
 - [x] IPU: level/mask 레지스터, `ldexp`/`stexp int-level` 경로. (`{level, mode}` 16칸 스택과 `iret` pop req/ack은 `int-tmplv` 방식으로 바뀌어 필요 없는지 확인)
 - [x] CPU: mode 사본(디코드 권한 검사), `iret` 직렬화, 진입 시 istack push
-- [ ] (2026-10-26) `interst`(79)/`interld`(78) (2026-11-14에 78/79에서 맞바꿈), byte 3 = md(b7: vec=0, pri=1)|id(b5:0), 값 = `R[base] + imm` (`ISA.md` 5절). 어셈블러는 완료(`interst R, m, vec | id`, `interld R, pri | id`, pseudo-mnemonic 없음, `bin/dasm.exe` 교체됨). 회로: IPU의 vec/pri 쓰기·읽기 경로, `interld` 직렬화
+- [x] (2026-10-26) `interst`(79)/`interld`(78) (2026-11-14에 78/79에서 맞바꿈), byte 3 = md(b7: vec=0, pri=1)|id(b5:0), 값 = `R[base] + imm` (`ISA.md` 5절). 어셈블러 완료(`interst R, m, vec | id`, `interld R, pri | id`, pseudo-mnemonic 없음). 회로: IPU의 vec/pri 쓰기·읽기 경로 동작(`inttest` 9). `interst` 바로 뒤 `interld`(직렬화)만 보는 테스트는 없음
 - [ ] 미정: ~~`syscall`의 level/벡터~~ (11-18: id 1, level은 `int_pri[1]`, id 0은 비상용), `cache`/`atom` user 여부(보류), mask = 1일 때 동기 예외 규칙(`panic-vec`은 없어짐). `int-prev` EXT는 `int-tmplv`로 대신할 수 있어 보임
 
 ##### 인터럽트 처리 흐름
@@ -206,15 +206,15 @@ CPU 쪽:
 #### RAW table
 - [x] invalid flush (내용 비어 있음)
 
-#### 회로 에러 (`document/errors.md`, 2026-11-07)
+#### 회로 에러 (`document/errors.md`, 2026-11-29)
 - [ ] 11번 후속(선택): self flush된 옛 load id가 commit됨(값은 regFile에 안 써서 안 보임). 옛 id commit과 다시 fetch된 load 사이 인터럽트, IO 주소 load(두 번 읽힘)는 확인 안 함
 - [ ] 18번 후속: issue가 밀린 `ld.stack` base, stack 외 SC 레지스터 확인
 - [ ] halt 후속: flush 뒤에도 `hlt`/`HALT_PC`가 옛 값으로 남음 — 인터럽트/`INT_HALT`에서 쓰면 확인
 - [ ] 16번: `res-station.dig`(non-debug, cpu-32.dig가 씀) `inst-wfile` 핀 연결이 밀림 — `res-station-debug.dig`에 손으로 맞춤(`sync-nondebug.sh`는 11-19 삭제)
 - [ ] 14번 후속: store 응답을 끈 상태. 다시 켜려면 load-buffer 응답 조건에 `D_LD` AND 또는 mid 레지스터 앞 mux, 그 뒤 `ldstmix` 재확인
-- [ ] load-buffer forward가 폭을 보지 않음(`knownbug` k1~k3, `errors.md` 17번): store가 load 범위를 다 덮을 때만 forward하고, 아니면 store가 끝난 뒤 메모리에서 읽거나 바이트를 합치기
-
-#### mmu 연결
+- [x] load-buffer forward가 폭을 보지 않음(`knownbug` k1~k3, `errors.md` 17번): store mask ⊇ load mask일 때만 forward, 아니면 replay (11-27, 55번)
+- [ ] 59번 후속: ALU commit마다 범용 flag bit(08–1F)가 지워지는 것으로 보임 (ROB-FL `fl_i` bit 9–31이 Ground, 확인 안 함)
+- [ ] fault 후속 (`program/document/test.md` int_fault): 같은 사이클에 겹친 fault의 우선순위, `syscall`/`iret` 중 data fault(회로 미처리)
 
 ### 3. IPU
 - [x] 인터럽트 사전 요청
@@ -222,8 +222,9 @@ CPU 쪽:
 
 ### 4. MMU
 - [~] 처음 구현 — `MMU-BL.dig`(addr/base/limit/md → addr_o, error), `MMU-D.dig`(MMU 2개, 임시), store-buffer/MMU outstanding (e9e045d)
-   - [x] base-limit 구현 (확장 레지스터 `p-base` / `p-limit`) — `p-base`/`p-limit` → MMU 연결과 `error` 처리(예외) 확인 필요
-   - [ ] getabs구현
+   - [x] base-limit 구현 (확장 레지스터 `p-base` / `p-limit`). `error`는 page fault(id 3)로 진입 (11-25, `inttest` 23a~23h)
+   - [x] alignment fault(id 5): store는 MMU 버퍼, load는 load-buffer에서 (11-27 ~ 28, `errors.md` 58번, `inttest` 24a~24f)
+   - [x] getabs구현 (2026-11-29, dsim 확인. flag: zero = fault, neg = page, pos = addr; pos면 neg 무시 — `ISA.md` 5절 "`getabs`")
 - [ ] 페이지 구현: 페이지 계산은 ld/st buffer 뒤에서 수행 → 버퍼 안에서 물리/가상 주소 분리
 
 ### 5. CACHE
@@ -247,6 +248,16 @@ CPU 쪽:
 # 완료
 
 끝난 일과 설계 기록입니다. 원문 `fin?(fixed?)` 아래 항목(해결됨 / 설계 기록)도 여기로 옮겼습니다.
+
+## 2026-11-22 ~ 11-29 (kernel 브랜치 → computer)
+- [x] page fault(id 3), privilege fault(id 4): R = fault 낸 명령, 오경로는 trap 안 함 (`errors.md` 39~53, `inttest` 23a~23h, 11-25)
+- [x] store-buffer forward: ROB-SC self flush 복구, 폭(17번), 다음 word 비교, byte offset (`errors.md` 54~57, `ststld`, `straddle`, 11-27)
+- [x] 자연 정렬 + alignment fault(id 5) (`errors.md` 58, `inttest` 24a~24f, 11-27). load 쪽은 load-buffer 경로로 (2d1eb60, 11-28)
+- [x] `pop flag` 바로 뒤 ALU의 flag (`errors.md` 59, `flagpop`), stack 쓰기도 같은 처리 (`stackmov`, 11-28)
+- [x] hex 출력 루프 deadlock: flush 사이클에 JPU로 들어간 오경로 `ret` 제거 (`errors.md` 60, `carry-loopshow`, 11-28)
+- [x] carry 규칙 확정(`ISA.md` 4절)과 에뮬레이터 carry 명령, `program/test/carry.asm` (11-27 ~ 28)
+- [x] `getabs`(7D) 구현, kernel 명령으로 (`ISA.md` 5절, 11-29)
+- 11-28 기준 `runtests.sh` SAME 18, `inttest` PASS 58
 
 ## 2026-10-24 ~ 11-07
 - [x] 회로 에러 11번 확인(값이 안 보임), 18번(`st.stack` base가 더 젊은 stack 값) 수정 — `st.stack`이 PCA 사용 (11-07, `program/test/memory/selfflush.asm`)

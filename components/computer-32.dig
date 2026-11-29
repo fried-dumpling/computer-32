@@ -955,7 +955,7 @@
         </entry>
         <entry>
           <string>NetName</string>
-          <string>D_recieved</string>
+          <string>D_bus-_acp</string>
         </entry>
       </elementAttributes>
       <pos x="-2040" y="-600"/>
@@ -1224,7 +1224,7 @@
       <elementAttributes>
         <entry>
           <string>NetName</string>
-          <string>MMU_acp</string>
+          <string>MMU_mmu-_req</string>
         </entry>
       </elementAttributes>
       <pos x="-1880" y="-900"/>
@@ -1234,7 +1234,7 @@
       <elementAttributes>
         <entry>
           <string>NetName</string>
-          <string>MMU_amid</string>
+          <string>MMU_mmu-_mid</string>
         </entry>
       </elementAttributes>
       <pos x="-1880" y="-880"/>
@@ -1258,7 +1258,7 @@
       <elementAttributes>
         <entry>
           <string>NetName</string>
-          <string>D_responce</string>
+          <string>D_bus-_req</string>
         </entry>
       </elementAttributes>
       <pos x="-1600" y="-680"/>
@@ -1268,7 +1268,7 @@
       <elementAttributes>
         <entry>
           <string>NetName</string>
-          <string>D_amid</string>
+          <string>D_bus-_mid</string>
         </entry>
       </elementAttributes>
       <pos x="-1600" y="-640"/>
@@ -1431,7 +1431,7 @@
       <elementAttributes>
         <entry>
           <string>NetName</string>
-          <string>D_recieved</string>
+          <string>D_bus-_acp</string>
         </entry>
       </elementAttributes>
       <pos x="-540" y="-360"/>
@@ -1487,7 +1487,7 @@
         </entry>
         <entry>
           <string>NetName</string>
-          <string>INT_rqac</string>
+          <string>INT_int-_req</string>
         </entry>
       </elementAttributes>
       <pos x="-720" y="-540"/>
@@ -1571,7 +1571,7 @@
         </entry>
         <entry>
           <string>NetName</string>
-          <string>MMU_acp</string>
+          <string>MMU_mmu-_req</string>
         </entry>
       </elementAttributes>
       <pos x="-800" y="-140"/>
@@ -1585,7 +1585,7 @@
         </entry>
         <entry>
           <string>NetName</string>
-          <string>MMU_amid</string>
+          <string>MMU_mmu-_mid</string>
         </entry>
       </elementAttributes>
       <pos x="-780" y="-140"/>
@@ -1595,7 +1595,7 @@
       <elementAttributes>
         <entry>
           <string>NetName</string>
-          <string>D_amid</string>
+          <string>D_bus-_mid</string>
         </entry>
       </elementAttributes>
       <pos x="-540" y="-300"/>
@@ -1605,7 +1605,7 @@
       <elementAttributes>
         <entry>
           <string>NetName</string>
-          <string>D_responce</string>
+          <string>D_bus-_req</string>
         </entry>
       </elementAttributes>
       <pos x="-540" y="-380"/>
@@ -2149,7 +2149,7 @@
         </entry>
         <entry>
           <string>Label</string>
-          <string>INT_rqac</string>
+          <string>INT_int-_req</string>
         </entry>
       </elementAttributes>
       <pos x="-300" y="-660"/>
@@ -2159,7 +2159,7 @@
       <elementAttributes>
         <entry>
           <string>NetName</string>
-          <string>INT_rqac</string>
+          <string>INT_int-_req</string>
         </entry>
       </elementAttributes>
       <pos x="-260" y="-660"/>
