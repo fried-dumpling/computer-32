@@ -9,11 +9,12 @@
 dasm <input.txt> [-o <output.o>] [-big|-little] [-file] [-token] [-preproc] [-eval] [-bin]
 dlnk <input1.o> [input2.o ...] [-o <output.bin>] [-big|-little] [-org N] [-padbss] [-raw | -start <label>] [-v]
 hexdump <file> [-o <output.txt>] [-big|-little] [-nodec] [-width N] [-bundle N]
+dldr <image1> [image2 ...] [-noload <image> ...] [-o <output.bin>] [-big|-little] [-org N] [-v]
 ```
 
 | 도구 | 옵션 | 동작 |
 |---|---|---|
-| 공통 | `-o <파일>` | 출력 파일. 기본값: dasm은 입력 파일 확장자를 `.o`로 바꾼 이름, dlnk는 `a.out`, hexdump는 stdout |
+| 공통 | `-o <파일>` | 출력 파일. 기본값: dasm은 입력 파일 확장자를 `.o`로 바꾼 이름, dlnk·dldr는 `a.out`, hexdump는 stdout |
 | 공통 | `-h`, `-help` | 사용법 출력 |
 | 공통 | `-little`, `-big` | 바이트 순서. 기본은 `-little`, 둘을 같이 주면 오류 (아래 참고) |
 | dasm | `-file` | 입력 파일 원문 |
@@ -26,6 +27,9 @@ hexdump <file> [-o <output.txt>] [-big|-little] [-nodec] [-width N] [-bundle N]
 | dlnk | `-raw` | 헤더 없이 프로그램만 출력 (9절) |
 | dlnk | `-start <label>` | 헤더의 시작 주소로 쓸 라벨 (기본 `_start`, 9절). `-raw`와 같이 쓸 수 없음 |
 | dlnk | `-v` | 링크 요약(`linked N file(s) -> ...`)을 stderr에 출력 |
+| dldr | `-noload` | 이 옵션 뒤의 입력은 로드하지 않는 이미지(`false`), 앞의 입력은 로드하는 이미지(`true`)로 넘김. 없으면 전부 `true` (9절) |
+| dldr | `-org N` | 첫 이미지 앞에 채울 0 바이트 수 (기본 0) |
+| dldr | `-v` | 요약(`loaded N image(s) -> ...`)을 stderr에 출력 |
 | hexdump | `-nodec` | 오른쪽 문자 열 없이 16진수만 |
 | hexdump | `-width N` | 한 줄 바이트 수 (기본 4) |
 | hexdump | `-bundle N` | 줄 안에서 묶는 바이트 수 (기본: width와 같음) |
@@ -37,6 +41,7 @@ hexdump <file> [-o <output.txt>] [-big|-little] [-nodec] [-width N] [-bundle N]
 
 - dasm: 명령어 워드와 데이터 값을 이 순서로 씁니다. 오브젝트 파일에 순서가 기록됩니다(오브젝트 자체의 헤더·표는 항상 같은 형식).
 - dlnk: 모든 입력 오브젝트가 같은 순서여야 합니다. 다르면 `object file 'x.o' is big-endian, linking little-endian (use -big)`로 실패합니다. 재배치도 이 순서로 채웁니다.
+- dldr: 헤더 워드(시작 주소, 길이, 이미지 뒤의 워드)를 이 순서로 씁니다. 입력 이미지도 같은 순서여야 합니다(프로그램 바이트는 그대로 복사).
 - hexdump: 파일 바이트는 그대로 두고 표시만 바꿉니다. `-little`(기본)은 각 묶음(`-bundle`) 안의 바이트를 거꾸로 보여서 리틀엔디안 워드가 값 그대로 읽히고, `-big`은 파일 순서 그대로 보입니다. 오른쪽 문자 열은 항상 파일 순서입니다. 파일 끝에서 모자란 바이트는 리틀엔디안이면 묶음의 왼쪽(상위)이 빕니다.
 - 아래 예시의 바이트는 `-big` 기준으로 적었습니다. `-little`이면 각 값의 바이트가 정확히 거꾸로 놓입니다(예: `4, 0x11223344` → `44 33 22 11`, 명령어 `60 D0 00 04` → `04 00 D0 60`).
 - stdout에는 요청한 출력(덤프)만 나가고, 오류·경고는 stderr로 나갑니다. 성공하면 기본적으로 아무것도 출력하지 않습니다.
@@ -417,16 +422,18 @@ global section       ; 이름 없는 섹션(.text / .data / .bss)
 - 그룹 안에서는 처음 등장한 (종류, 이름) 순서를 따릅니다. 같은 종류·같은 이름의 섹션은 하나로 합쳐지고 입력 파일 순서대로 이어 붙습니다. 섹션 이름은 파일마다 따로라서(`파일명#이름`) 파일 사이에서는 `global section`으로 선언한 섹션만 합쳐집니다(8절).
   - 예: `a.o`에 `.text x`, `.text y`, `b.o`에 `.text x`가 있으면 기본은 `a#x`, `a#y`, `b#x` 순서이고, 두 파일 모두 `global section x`면 `x`(a, b), `a#y` 순서입니다.
 - `.bss`는 주소만 차지하고 출력 바이너리에는 들어가지 않습니다. 바이너리는 text와 data 바이트뿐입니다. `-padbss`를 주면 `.bss` 크기만큼 0이 바이너리 끝에 붙습니다(주소는 그대로).
-- **헤더 (기본)**: 출력 파일 맨 앞에 8바이트 헤더가 붙습니다. 각 필드는 출력 바이트 순서(`-big`/`-little`)의 4바이트 워드입니다.
+- **헤더 (기본)**: 출력 파일 맨 앞에 헤더가 붙습니다(이미지 형식). 각 필드는 출력 바이트 순서(`-big`/`-little`)의 4바이트 워드입니다. `-big`이면 헤더 앞에 표시 워드 `0xFFFFFFFF`가 하나 더 붙어 12바이트가 됩니다. 읽는 쪽(dldr)은 첫 워드가 `0xFFFFFFFF`이면 빅엔디안, 아니면 리틀엔디안으로 읽습니다(그래서 리틀엔디안 이미지의 시작 주소는 `0xFFFFFFFF`일 수 없음).
 
-  | 바이트 | 내용 |
-  |---|---|
-  | 0–3 | 시작 라벨의 주소 (`-org` 포함) |
-  | 4–7 | 프로그램 길이: 헤더를 뺀 나머지 바이트 수 (`-padbss`면 bss 포함) |
+  | 바이트 (`-little`) | 바이트 (`-big`) | 내용 |
+  |---|---|---|
+  | — | 0–3 | `FF FF FF FF` |
+  | 0–3 | 4–7 | 시작 라벨의 주소 (`-org` 포함) |
+  | 4–7 | 8–11 | 프로그램 길이: 헤더를 뺀 나머지 바이트 수 (`-padbss`면 bss 포함) |
 
   - 헤더는 주소에 영향을 주지 않습니다. 프로그램의 첫 바이트(헤더 바로 뒤)가 주소 0(또는 `-org N`)입니다.
   - 시작 라벨은 기본 `_start`이고 `-start <label>`로 바꿉니다. `global`로 내보낸 이름을 먼저 찾고, 없으면 파일 지역 라벨 중에서 찾습니다. 지역 라벨은 한 파일에만 있어야 합니다(여러 파일에 있으면 오류 — `global`로 선언).
   - 라벨이 없으면 링크 오류입니다. 헤더가 필요 없으면 `-raw`를 줍니다(예전 출력과 같음).
+- **dldr (로더)**: dlnk 이미지 여러 개를 하나의 파일로 묶습니다. `-org N`만큼 0을 채운 뒤 `-noload` 앞의 입력, 뒤의 입력 순서로 놓고(`dldr a.bin b.bin -noload c.bin`: a, b는 `true`, c는 `false`), 각 이미지는 dlnk와 같은 이미지 형식(헤더 + 프로그램) 뒤에 워드 `1`을 붙여 씁니다. 출력 순서는 `-little`(기본)/`-big`이고, 프로그램 바이트는 그대로 복사하므로 입력 이미지의 순서와 같아야 합니다(다르면 `image 'x' is big-endian, loading little-endian (use -big)`). 헤더가 없거나 길이보다 짧은 파일(`-raw` 출력 등)은 `'x' is not a linked image with a {start, length} header`로 실패합니다.
 - 다른 파일의 이름은 `global`/`extern`으로 참조합니다(8절). 그 밖의 이름은 파일마다 따로라서, 여러 파일에 같은 라벨 이름이 있어도 충돌하지 않습니다.
 
 ## 10. 오류 메시지

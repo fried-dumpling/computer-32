@@ -29,9 +29,9 @@ namespace linker {
     // (text, or data when there is no text) starts here and every label is resolved against it.
     // The binary itself still starts with that first byte -- nothing is padded in front.
     int origin = 0;
-    // formatted output (default; dlnk -raw turns it off): the binary starts with an 8-byte
-    // header {start address, program length}, each a 4-byte word in the output byte order.
-    // The length is the size of the program after the header; addresses are not shifted by it.
+    // formatted output (default; dlnk -raw turns it off): the binary is a format_data::Image,
+    // a header {start address, program length} + the program, in the output byte order
+    // (big also starts with a 0xFFFFFFFF marker word). Addresses are not shifted by the header.
     bool formatted = true;
     // label whose address goes into the header (dlnk -start <label>, default _start)
     std::string startLabel = "_start";
@@ -647,22 +647,19 @@ namespace linker {
                 return false;
             }
 
-            // formatted output: prepends {start address, program length} to totalBin. Runs last,
-            // so relocation positions (mapExpr) are unaffected by the header
+            // formatted output: turns totalBin into a format_data::Image in the output order.
+            // Runs last, so relocation positions (mapExpr) are unaffected by the header
             inline bool addHeader(EvalData& data) {
                 if (!formatted)
                     return true;
-                u32 start;
-                if (!findStartLabel(data, start))
+                format_data::Image image;
+                if (!findStartLabel(data, image.start))
                     return false;
-                u32 fields[2] = { start, (u32)data.totalBin.size() };
-                std::vector<u8> header;
-                // it: each header field
-                for (auto it = std::begin(fields); it != std::end(fields); ++it)
-                    for (int i = 0; i < 4; i++)
-                        header.push_back((u8)(*it >> (bigEndian ? 24 - 8 * i : 8 * i)));
-                data.totalBin.insert(data.totalBin.begin(), header.begin(), header.end());
-                return true;
+                image.length = (u32)data.totalBin.size();
+                image.endian = bigEndian ? format_data::Endian::BIG : format_data::Endian::LITTLE;
+                image.data.swap(data.totalBin);
+                data.totalBin.clear();
+                return image.getRaw(data.totalBin, image.endian);
             }
 
             inline bool evaluate(EvalData& data, const std::vector<std::pair<std::string, format::Format>>& objects) {

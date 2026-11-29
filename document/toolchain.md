@@ -19,10 +19,12 @@ tools/
                main.cpp        dlnk 진입점
   common/      format.hpp      오브젝트 파일 형식 (namespace format_data) — dasm/dlnk 공유
                iotool.hpp      파일 IO, 경로, 터미널 인자 파서·오류 출력 (namespace iotools)
+  loader/      loader.hpp      dldr 본체 (이미지 배치)
+               main.cpp        dldr 진입점
   hexdump/     hexdump.cpp
   emu/         isa32emu.py     명령어 수준 에뮬레이터 (CLAUDE.md "Emulator")
   dsim/        헤드리스 회로 시뮬레이터 (tools/dsim/README.md)
-  build-asm.cmd / build-lnk.cmd / build-hex.cmd   → bin/dasm.exe, bin/dlnk.exe, bin/hexdump.exe
+  build-asm.cmd / build-lnk.cmd / build-ldr.cmd / build-hex.cmd   → bin/dasm.exe, bin/dlnk.exe, bin/dldr.exe, bin/hexdump.exe
 ```
 
 - 모든 소스는 헤더 온리이고 `main.cpp` 하나를 `g++ -std=c++17 -O2`로 컴파일합니다. 빌드 스크립트는 자기 위치 기준 상대경로를 쓰고, `g++`가 PATH에 없거나 실패하면 exit 1.
@@ -90,6 +92,7 @@ tools/
 - `Section{name, type, start, end, size}` — `size`는 주소 공간(bss 포함). `Mapper{sectionName, byteIndex, offset, size, exprIndex}`. `Identifier{name, section, sectionIndex, value}`(상수면 `sectionIndex = (u32)-1`). `expressions`는 `Operation` RPN 목록이 `EOX`(type 0)로 끝남. 문자열은 NUL 종단.
 - `Format::loadRaw`는 `bool`: 헤더 크기, 구역 연속성·범위, 레코드 경계(NUL, 고정 필드, EOX), 섹션 범위를 검사합니다. 실패하면 dlnk가 `invalid object file`.
 - **형식을 바꾸면 예전 `.o`는 못 읽습니다** — 다시 어셈블해야 합니다.
+- `Image{start, length, endian, data}`: dlnk 출력(-raw 아님) 형식. `getRaw(out, Endian)`은 `{start, length}` + 프로그램을 그 순서로 쓰고, BIG이면 앞에 `0xFFFFFFFF`를 붙입니다. `loadRaw`는 첫 워드가 `0xFFFFFFFF`면 BIG(`endian`에 기록), 아니면 LITTLE로 읽고, 헤더 뒤에 `length` 바이트 이상 있는지 검사해 정확히 `length` 바이트만 가져옵니다(뒤는 무시). dlnk `addHeader`가 `totalBin`을 `Image`로 만들어 씁니다.
 - 이름 mangling(`formatData`, `mangleLabel`): 라벨·섹션 이름은 `<출력 오브젝트 base name>#<이름>`(빈 섹션 이름도 `file#`). `global` 라벨과 `global section`은 원래 이름, 재배치 식의 이름은 global 또는 extern이면 원래 이름. 그래서 링크할 오브젝트들은 파일 이름이 달라야 합니다.
 
 ## 4. 링커 (dlnk)
