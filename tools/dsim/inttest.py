@@ -3,7 +3,7 @@
 
   python tools/dsim/inttest.py [-j N] [-seeds 1,2,3] [-nobuild] [-snap] [-full] [-nolimit] [-stall N]
                                [-oneshot] [group...]
-  group : ext prec sled misp flc iret iret2 sys sysprev sysirq nest wpsys sysmem user sys0 tbl
+  group : ext prec sled misp flc iret iret2 sys sysprev sysirq nest wpsys sysmem user sys0 tbl fault align getabs
           (default all). Output: program/build/dsim/int/
 
 The emulator has no interrupts, so each item is compared with values from ISA.md 2.2, not
@@ -12,7 +12,7 @@ fails and XPASS once it passes. The exit code is 1 on FAIL or XPASS (then remove
 or ERROR (item 0: a run that a Digital error such as a short circuit ended, "stop: ERROR").
 
 An interrupt is a 2-half pulse on IPU line IRQ (top-level In "I-in"). The programs set
-int_vec[IRQ] = handler and int_pri[IRQ] = 1 with INTVEC() (program/test/int.hsm).
+int_vec[IRQ] = handler and int_pri[IRQ] = 1 with INTVEC() (program/test/interrupt/int.hsm).
 The pulse half H is never fixed: each program first runs without a pulse, and H is taken
 from the half where PC reaches the program's loop (it prints the address as L<hex>).
 """
@@ -32,7 +32,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 PROG = ROOT / "program"
-# INTTEST_OUT: another folder next to int/ (same depth: the variant wrappers include ../../../test/...),
+# INTTEST_OUT: another folder next to int/ (same depth: the variant wrappers include ../../../test/interrupt/...),
 # so a second run does not clash with one in int/
 OUT = PROG / "build" / "dsim" / os.environ.get("INTTEST_OUT", "int")
 DSIM = ROOT / "tools" / "dsim"
@@ -54,43 +54,23 @@ MAX_OUT, MAX_REPEAT = 1000, 100     # dots are not counted: the loops print them
 NO_BANNER = {"ext", "sysprev", "sys0", "tbl", "wpsys"}     # these do not start with "L"
 # boot sequencer start (S/R), then the boot ROM copies the -Drom image to RAM
 START = "6:R=0;10:S=1;16:S=0"
-TAP = "cpu-32.dig:PCS=PC,com1,com2,INT_req=INT_req,Fl_INT=Fl_INT,Fl_JPU=Fl_JPU"
+TAP = "cpu-32.dig:PCS=PC,com1,com2,INT_req=INT_req"
 
 PROGRAMS = ["ext", "prec", "sled", "misp", "flc", "iret", "iret2", "iretpre", "sys", "sysprev", "sysirq",
-            "nest", "wpsys", "sysmem", "user", "sys0", "tbl"]
+            "nest", "wpsys", "sysmem", "user", "sys0", "tbl", "fault", "align", "getabs"]
 # programs that are also built as variants: image int_<name>_<tag> from a wrapper in OUT
 # that #defines the given line and includes the program (dasm has no -D)
 VARIANTS = {"sysprev": {f"p{n}": f"NPAD {n}" for n in range(24)},
-            "iretpre": {f"c{k}": f"C{k} 1" for k in range(8)}}
+            "iretpre": {f"c{k}": f"C{k} 1" for k in range(8)},
+            "fault": {**{f"s{k}": f"FSTART s{k}\n#define FONE 1" for k in range(1, 7)}, "wp": "FSTART r6"},
+            "align": {**{f"s{k}": f"FSTART s{k}\n#define FONE 1" for k in range(1, 5)}, "wp": "FSTART r4"},
+            "getabs": {"b0": "PB 0"}}
 SYSPREV = ["st", "set", "addi", "nop", "set+nop", "mispredicted loop exit", "jmp.one",
            "predicted not-taken jmp.zero", "ld", "cmpi", "loop exit+nop", "loop exit+set"]
 IRETPRE = ["st", "nop", "set", "4 nops", "ld", "ld ld (int_nest)", "ld ld", "st st .. ld ld"]
 
 # item -> why it fails today. Remove the entry when the item passes.
 XFAIL = {
-    "14a": "errors.md #25. 11-18: the word after syscall is lost when the syscall's clr comes after trap-wait: "
-           "FT is already stopped, the hold (D_FF@-200,1220 D = clr & !wait) forces one IAR step, decode "
-           "cannot take it and the restart overwrites it; int-pc then latches PCS_DC = next + 4",
-    "14b": "errors.md #27. 11-18: int-level in the syscall handler is 0x10 (level 0), int_pri[1] = 1",
-    "14d": "errors.md #26. 11-18: istack +-4 and stack share addsub-4c32@2700,-180; when an iret's istack +4 meets "
-           "a Fl_JPU clr, Mux@2620,-200 (sel = clr) takes CT_SC-_FD and istack = stack = 0x3004",
-    "15b": "errors.md #29. 11-18: an IRQ pulse 2-14 halves before the syscall's INT_req is never taken (only the "
-           "syscall handler runs), all seeds",
-    "15c": "errors.md #25. 11-18: IRQ entered at the syscall (R = sc), then the syscall's R = next + 4 (same as 14a)",
-    "16b": "11-18 (cpu-32 13:07): #28 (int-tmplv not written on entry) no longer shows; 18 runs around the remask "
-           "fail: a high pulse a few halves before 'close' (stexp 0x91) is entered 1-3 words after it (R = "
-           "0x1dc..0x1e4). circuit or test window: not decided yet",
-    "19a": "errors.md #30. 11-18: the 2nd syscall's iret jumps to the 1st return PC (0x320) and then stalls",
-    "19b": "errors.md #30. same stall as 19a",
-    "19c": "errors.md #30. same stall as 19a",
-    "20b": "errors.md #27. 11-18: entry does not set ker (int-level 0x10 in the handler)",
-    "20c": "privilege check not wired: ISS_kernel has no consumer, DP_ker is a PullDown "
-           "(the trap id is also not decided; the test assumes id 0)",
-    "21b": "11-18: syscall with a level 0 entry stalls (nothing decided for this case)",
-    "22": "errors.md #31. 11-18: iret never returns after 'ld ; ld' (C5, C6, syscall entry): TRAP_IRET's drivers "
-          "(Driver@340,4080..4560) drive the dispatch control bus while a younger instruction dispatches in the "
-          "same cycle (Driver@1540,-1820/-1900 on CT_FU-_WR/INST), then everything freezes. C4 passes because "
-          "halt-frontend = 1 in that cycle",
 }
 
 
@@ -103,11 +83,11 @@ def tool(*cmd):
 def build(name):
     obj = OUT / f"int_{name}.o"
     image = OUT / f"int_{name}.bin"
-    tool(ROOT / "bin" / "dasm.exe", PROG / "test" / f"int_{name}.asm", "-o", obj)
+    tool(ROOT / "bin" / "dasm.exe", PROG / "test" / "interrupt" / f"int_{name}.asm", "-o", obj)
     tool(ROOT / "bin" / "dlnk.exe", obj, "-o", image)
     for tag, define in VARIANTS.get(name, {}).items():
         v = f"int_{name}_{tag}"
-        (OUT / f"{v}.asm").write_text(f"#define {define}\n#include<../../../test/int_{name}.asm>\n")
+        (OUT / f"{v}.asm").write_text(f"#define {define}\n#include<../../../test/interrupt/int_{name}.asm>\n")
         tool(ROOT / "bin" / "dasm.exe", OUT / f"{v}.asm", "-o", OUT / f"{v}.o")
         tool(ROOT / "bin" / "dlnk.exe", OUT / f"{v}.o", "-o", OUT / f"{v}.bin")
 
@@ -261,6 +241,16 @@ def read_delta(path):
     return out
 
 
+def value_at(changes, h, default="0"):
+    """Value of a delta signal at half h (the last change at or before h)."""
+    v = default
+    for t, x in changes:
+        if t > h:
+            break
+        v = x
+    return v if v != "Z" else "0"
+
+
 def high_spans(changes, end=10 ** 9):
     spans, start = [], None
     for h, v in changes:
@@ -273,10 +263,6 @@ def high_spans(changes, end=10 ** 9):
     if start is not None:
         spans.append((start, end))
     return spans
-
-
-def overlap(a, b):
-    return [(max(x[0], y[0]), min(x[1], y[1])) for x in a for y in b if max(x[0], y[0]) < min(x[1], y[1])]
 
 
 FULL = False                # -full: every even half for every seed instead of sweep()
@@ -331,7 +317,6 @@ def pushed(m4, m0):
 class Report:
     def __init__(self):
         self.rows = []
-        self.clash = []     # (program, runs, [(where, ok)]) for item 11
 
     def item(self, key, text, ok, detail=""):
         """ok: True, False, None = could not be judged in this run"""
@@ -412,8 +397,8 @@ def t_prec(rep, pool, a):
     bad = [r.where() for r, f in done if not (f["ist"] == ISTACK - 4 and f["m4"] != SENT and f["m0"] == SENT)]
     rep.item("4", "push: istack -= 4, mem[istack] = return PC, mem[old istack] kept", (not bad) if done else None,
              f"{len(bad)}/{len(done)} wrong: " + brief(bad) if bad else f"{len(done)} runs")
-    bad = [f"{r.where()} level={f['lv']:#x}" for r, f in done if f["lv"] != 0x11]
-    rep.item("13", "int-level in the handler = {mask 1, level 1} = 0x11", (not bad) if done else None,
+    bad = [f"{r.where()} level={f['lv']:#x}" for r, f in done if f["lv"] != 0x91]
+    rep.item("13", "int-level in the handler = {ker 1, mask 1, level 1} = 0x91", (not bad) if done else None,
              f"{len(bad)}/{len(done)} wrong: " + brief(bad, 2) if bad else f"{len(done)} runs")
 
 
@@ -476,24 +461,16 @@ def t_misp(rep, pool, a, name="misp", keys=("10a", "10b", "10c"), states=None, s
         span = 2 * (hits[len(hits) // 2 + 2] - hits[len(hits) // 2])
         base = hits[len(hits) // 2] & ~1
         print(f"{name} z{z}: loop={addr:#x} pattern={span // 2} halves, H from {base}", flush=True)
-        cols = ["Fl_INT", "Fl_JPU", "PC"]
-        runs += list(pool.map(lambda h: sim(name, z, h, cols=cols), range(base, base + span, 2)))
-    done, stalled, both, fl_int = [], [], [], 0
+        runs += list(pool.map(lambda h: sim(name, z, h), range(base, base + span, 2)))
+    done, stalled = [], []
     for r in runs:
         m = ENTRY_M.match(r.text)
-        d = read_delta(r.delta)
-        clash = overlap(high_spans(d["Fl_INT"]), high_spans(d["Fl_JPU"]))
-        f = None
         if m:
             f = {"g5": hx(m.group(3)), "g6": hx(m.group(4)), "g7": hx(m.group(5)), "ist": hx(m.group(6)),
                  "m4": hx(m.group(7)), "m0": hx(m.group(8)), "lv": hx(m.group(9)), "loop": hx(m.group(1))}
             done.append((r, f))
         else:
             stalled.append(r.where())
-        if clash:
-            both.append((r, f))
-        if high_spans(d["Fl_INT"]):
-            fl_int += 1
 
     def inside(f, shift=0):
         off = pushed(f["m4"], f["m0"]) - shift - f["loop"]
@@ -508,31 +485,10 @@ def t_misp(rep, pool, a, name="misp", keys=("10a", "10b", "10c"), states=None, s
              f"{len(bad)}/{len(done)} wrong" if bad else "")
     rep.item(keys[2], f"{what}: entry at every phase reaches the end of the handler ({len(runs)} runs)", not stalled,
              f"{len(stalled)} stalled: " + brief(stalled, 8) if stalled else "")
-    # item 11 is judged in main() over int_misp and int_flc together
-    rep.clash.append((name, len(runs), [(r.where() + ("" if f else " stalled"), bool(f and (inside(f) or inside(f, 4))))
-                                        for r, f in both], fl_int))
 
 
 def t_flc(rep, pool, a):
     t_misp(rep, pool, a, "flc", ("10d", "10e", "10f"), misp_states(6, 150), a.seeds)
-
-
-def clash_item(rep):
-    if not rep.clash:
-        return
-    runs = sum(c[1] for c in rep.clash)
-    hit = [(f"{c[0]} {w}", ok) for c in rep.clash for w, ok in c[2]]
-    progs = "+".join(c[0] for c in rep.clash)
-    if hit:
-        bad = [w for w, ok in hit if not ok]
-        rep.item("11", f"Fl_INT and Fl_JPU in the same half ({len(hit)} of {runs} runs in {progs} hit it)",
-                 not bad, brief(bad) if bad else brief((w for w, _ in hit), 4))
-    elif not any(c[3] for c in rep.clash):
-        # 11-18: an entry shows Fl_JPU 2 halves before PC = handler; Fl_INT stayed 0 in every run
-        rep.item("11", "Fl_INT and Fl_JPU in the same half", None,
-                 f"Fl_INT was never high in {runs} runs of {progs} (entries flush through Fl_JPU now)")
-    else:
-        rep.item("11", "Fl_INT and Fl_JPU in the same half", None, f"no run hit it in {runs} phases of {progs}")
 
 
 def t_iret(rep, pool, a):
@@ -553,8 +509,8 @@ def t_iret(rep, pool, a):
              f"{len(entered)} entered, {len(bad)} wrong: " + brief(bad, 3) if bad else f"{len(entered)} runs")
     wrong = [r.where() for r, ist, _ in resumed if ist != ISTACK]
     rep.item("7b", "iret: istack back to ISTACK", (not wrong) if resumed else None, brief(wrong))
-    wrong = [r.where() for r, _, lv in resumed if lv != 0]
-    rep.item("7c", "iret: int-level back to 0", (not wrong) if resumed else None, brief(wrong))
+    wrong = [r.where() for r, _, lv in resumed if lv != 0x80]
+    rep.item("7c", "iret: int-level back to 0x80 (INIT)", (not wrong) if resumed else None, brief(wrong))
 
 
 def t_sys(rep, pool, a):
@@ -654,8 +610,8 @@ def t_sysirq(rep, pool, a):
     cal = [info[z][3] for z in a.seeds]
     # 14b: syscall level, from the runs without a pulse
     lvs = {f"z{r.seed}": (glog(r.text) or [0, 0])[1] for r in cal}
-    rep.item("14b", "int-level in the syscall handler = {mask 1, level int_pri[1] = 1} = 0x11",
-             all(lv5(v) == 0x11 for v in lvs.values()), ", ".join(f"{k}: {v:#x}" for k, v in lvs.items()))
+    rep.item("14b", "int-level in the syscall handler = {ker 1, mask 1, level int_pri[1] = 1} = 0x91",
+             all(v == 0x91 for v in lvs.values()), ", ".join(f"{k}: {v:#x}" for k, v in lvs.items()))
     stalled, lost, wrong, levels, order = [], [], [], [], {"Q first": 0, "S first": 0}
     final = re.compile(r"E" + HEX * 2 + r"G((?:[0-9A-F]{8} )*)g" + HEX * 2 + "e")
     for r in runs:
@@ -679,7 +635,7 @@ def t_sysirq(rep, pool, a):
             why = f"SQ IRQ R={rq:#x} before after (nested in the syscall handler?)"
         elif (g5, g6, ist, lv5(lv)) != (6, 60, ISTACK, 0):
             why = f"gen5={g5} gen6={g6} istack={ist:#x} level={lv:#x}"
-        if lv5(log[1 if seq[0] == "Q" else 3]) != 0x11:
+        if log[1 if seq[0] == "Q" else 3] != 0x91:
             levels.append(r.where())
         if why:
             wrong.append(f"{r.where()} {why}")
@@ -692,7 +648,7 @@ def t_sysirq(rep, pool, a):
     rep.item("15c", "IRQ around syscall: IRQ before the syscall commits (R <= sc) or after its iret, "
              "syscall R = next word", (not wrong) if len(lost) < len(runs) else None,
              f"{len(wrong)} wrong: " + brief(wrong, 3) if wrong else ", ".join(f"{k}: {v}" for k, v in order.items()))
-    rep.item("15d", "IRQ around syscall: int-level in the IRQ handler = 0x11", not levels, brief(levels))
+    rep.item("15d", "IRQ around syscall: int-level in the IRQ handler = 0x91", not levels, brief(levels))
 
 
 def t_nest(rep, pool, a):
@@ -777,27 +733,37 @@ def t_iret2(rep, pool, a):
         info[z] = main_
         print(f"iret2 z{z}: first IRQ at {h1}, entry {entry}, iret fetched {hi}", flush=True)
         jobs += [(z, h1, h) for h in sweep(entry, hi + 100, [hi], z == a.seeds[0], 24, 2)]
-    runs = list(pool.map(lambda j: sim("iret2", j[0], pulses=[(j[1], IRQ), (j[2], IRQ)],
+    runs = list(pool.map(lambda j: sim("iret2", j[0], pulses=[(j[1], IRQ), (j[2], IRQ)], cols=["I-act", "I-acp"],
                                        tag=f"iret2-z{j[0]}-{j[1]}-{j[2]}"), jobs))
     final = re.compile(r"E" + HEX * 3 + r"G")
-    stalled, wrong = [], []
+    stalled, wrong, ignored = [], [], 0
     for r in runs:
         m, log = final.search(r.text), glog(r.text)
-        where = f"z{r.seed}/H2={r.tag.split('-')[-1]}"
+        h2 = int(r.tag.split('-')[-1])
+        where = f"z{r.seed}/H2={h2}"
         if not m or log is None:
             stalled.append(f"{where} PC={r.pc}")
             continue
+        # the test device latch (RS-64 in computer-32-test) ignores a pulse whose sampling edge (half H2)
+        # still sees INT-act or INT-acp for that line. at the acp edge itself S = R = 1 and the RS_FF
+        # result follows the seed, so a busy pulse may give 1 or 2 entries
+        d = read_delta(r.delta)
+        busy = any(int(value_at(d[c], h2 - 1), 16) >> IRQ & 1 for c in ("I-act", "I-acp"))
+        want = (1, 2) if busy else (2,)
+        ignored += busy
         g5, ist, lv, n = hx(m.group(1)), hx(m.group(2)), hx(m.group(3)), r.text.count("I")
-        if n != 2 or len(log) != 2:
-            wrong.append(f"{where} {n} entries")
+        if n not in want or len(log) != n:
+            wrong.append(f"{where} {n} entries (want {'/'.join(map(str, want))})")
         elif (g5, r.text.count("."), ist, lv5(lv)) != (60, 60, ISTACK, 0):
             wrong.append(f"{where} gen5={g5} istack={ist:#x} level={lv:#x}")
         elif min(log) < info[r.seed]:
             wrong.append(f"{where} R={log[0]:#x},{log[1]:#x} (one is in the handler)")
     rep.item("17a", f"2nd IRQ around iret: the program finishes ({len(runs)} runs)", not stalled,
              f"{len(stalled)} stalled: " + brief(stalled, 4) if stalled else "")
-    rep.item("17b", "2nd IRQ around iret: 2 entries, both return PCs in main, istack and int-level back, gen5 = 60",
-             not wrong if runs else None, f"{len(wrong)} wrong: " + brief(wrong, 3) if wrong else "")
+    rep.item("17b", "2nd IRQ around iret: 2 entries (1 or 2 if the pulse comes while I-act|I-acp), both return PCs "
+             "in main, istack and int-level back, gen5 = 60",
+             not wrong if runs else None,
+             (f"{len(wrong)} wrong: " + brief(wrong, 3) if wrong else "") + f" ({ignored} pulses during act|acp)")
 
 
 def t_wpsys(rep, pool, a):
@@ -842,33 +808,154 @@ def t_sysmem(rep, pool, a):
 
 def t_user(rep, pool, a):
     runs = list(pool.map(lambda z: sim("user", z, tag=f"user-z{z}"), a.seeds))
-    ok_a, ok_b, ok_c, det = [], [], [], []
+    ok_a, ok_b, det = [], [], []
     for r in runs:
-        m = re.match(r"L" + HEX * 3, r.text)
+        m = re.match(r"L" + HEX * 2, r.text)
         log = glog(r.text) or []
-        u1, ust = (hx(m.group(1)), hx(m.group(2))) if m else (None, None)
+        u1, u2 = (hx(m.group(1)), hx(m.group(2))) if m else (None, None)
         det.append(f"z{r.seed} {r.text[r.text.find('K'):r.text.find('E')]!r} log " + " ".join(f"{x:x}" for x in log))
-        ok_a.append(len(log) >= 4 and log[0] == u1 and "Su" in r.text)
-        ok_b.append(len(log) >= 4 and log[1] & 0x80 == 0x80 and log[2] & 0x80 == 0)
-        # trap: fault handler logs 0xFA, R = the stexp, istack unchanged (ISTACK-4 during the trap)
-        i = log.index(0xFA) if 0xFA in log else None
-        ok_c.append(i is not None and log[i + 1:i + 3] == [ust, ISTACK - 4] and "v" not in r.text)
+        # user code makes no memory access (the MMU keeps user mode off the terminal): it puts a mark
+        # in gen[7] and calls syscall, sysh prints "S<mark>" and logs {R, int-level, int-tmplv, istack}.
+        # the 2nd syscall ('w') proves the iret went back to user
+        ok_a.append(len(log) == 8 and log[0] == u1 and log[4] == u2 and "KSUSwE" in r.text)
+        ok_b.append(len(log) == 8 and all(log[k] & 0x80 == 0x80 and log[k + 1] & 0x80 == 0 for k in (1, 5)))
     rep.item("20a", "user mode: syscall from user enters (R = next word) and returns to user", all(ok_a), det[0])
     rep.item("20b", "user mode: in the handler int-level ker = 1, int-tmplv ker = 0", all(ok_b), det[0])
-    rep.item("20c", "user mode: stexp traps (assumed id 0), R = the stexp, istack unchanged", all(ok_c), det[0])
+    # a user stexp (the old 20c) is tested by 23c: privilege fault id 4, R = the stexp, istack not written
 
 
 def t_sys0(rep, pool, a):
     r = sim("sys0", a.seeds[0])
     rep.item("21a", "syscall with int_pri[1] = 0: the handler does not run", "S" not in r.text,
              f"output {r.text!r}")
-    rep.item("21b", "syscall with int_pri[1] = 0: the program goes on (does not hang)", r.text.endswith("BE"),
-             f"output {r.text!r}, stop [{r.tail.strip()}]")
+    sc = op_addrs("sys0", 0x76)[0]
+    log = glog(r.text)
+    ok = (r.text.count("P") == 1 and "BE" in r.text and log is not None and len(log) == 2
+          and log[0] == sc + 4 and log[1] == 0x9f)
+    rep.item("21b", "syscall with int_pri[1] = 0: enters id 0 once, R = next word, int-level 0x9f, "
+             "iret returns and the program finishes", ok,
+             f"want R={sc + 4:#x}, output {r.text[:60]!r}, stop [{r.tail.strip()}]")
+
+
+def t_fault(rep, pool, a):
+    """int_fault: user faults. page fault id 3 'P', privilege fault id 4 'V'; each handler logs
+    {0xF3|0xF4, R, int-level, int-tmplv, istack} and irets to the next case. one variant per case
+    (int_fault_s<n>: only that case, then the syscall), the wrong-path block alone (_wp) and the full run."""
+    names = ["full", "wp"] + [f"s{k}" for k in range(1, 7)]
+    runs = dict(zip(names, pool.map(lambda v: sim("fault" if v == "full" else f"fault_{v}", a.seeds[0]), names)))
+    m = re.match(r"L" + HEX * 6, runs["full"].text)
+    if not m:
+        rep.item("23a", "fault: program prints its labels", False, f"output {runs['full'].text[:80]!r}")
+        return
+    c = [hx(x) for x in m.groups()]                     # c1 .. c6
+    cases = [("23a", "user ld above plimit: page fault (id 3), R = the ld", "P", 0xF3, c[0]),
+             ("23b", "user st above plimit: page fault (id 3), R = the st", "P", 0xF3, c[1]),
+             ("23c", "user stexp: privilege fault (id 4), R = the stexp, istack not written", "V", 0xF4, c[2]),
+             ("23d", "user jmp above plimit: fetch page fault (id 3), R = the target 0x6000", "P", 0xF3, 0x6000),
+             ("23e", "user iret: privilege fault (id 4), R = the iret, no return", "V", 0xF4, c[4]),
+             ("23f", "user st to the terminal: page fault (id 3), R = the st", "P", 0xF3, c[5])]
+    for n, (key, text, mark, tag, want) in enumerate(cases, 1):
+        r = runs[f"s{n}"]
+        log = glog(r.text) or []
+        ok = (f"K{mark}SE" in r.text and len(log) == 5 and log[0] == tag and log[1] == want and log[2] == 0x91
+              and log[3] & 0x80 == 0 and log[4] == ISTACK - 4)
+        rep.item(key, text, ok, f"want K{mark}SE, log {tag:x} {want:x} 91 <user> {ISTACK - 4:x}; "
+                 f"output {r.text[r.text.find('K'):][:64]!r}, stop [{r.tail.strip()[:50]}]")
+    r = runs["wp"]
+    rep.item("23g", "fault: ld above plimit and stexp on the wrong path behind a jmp do not trap",
+             "KSEGg" in r.text, f"output {r.text[r.text.find('K'):][:64]!r}, stop [{r.tail.strip()[:50]}]")
+    r = runs["full"]
+    rep.item("23h", "fault: all cases in one run (KPPVPVPSE, 6 records)",
+             "KPPVPVPSE" in r.text and len(glog(r.text) or []) == 30,
+             f"output {r.text[r.text.find('K'):][:64]!r}, stop [{r.tail.strip()[:50]}]")
+
+
+def t_align(rep, pool, a):
+    """int_align: alignment fault id 5 (half at an odd address, word not a multiple of 4), in kernel. the
+    handler prints 'A', logs {0xF5, R, gen[2]} and irets to the next case; gen[2] = SENT before each case
+    (a faulting ld must not write it), memory must keep W0 / W1 after the faulting st. one variant per case
+    (int_align_s<n>), the legal loads and the wrong-path block alone (_wp) and the full run."""
+    names = ["full", "wp"] + [f"s{k}" for k in range(1, 5)]
+    runs = dict(zip(names, pool.map(lambda v: sim("align" if v == "full" else f"align_{v}", a.seeds[0]), names)))
+    m = re.match(r"L" + HEX * 4, runs["full"].text)
+    if not m:
+        rep.item("24a", "align: program prints its labels", False, f"output {runs['full'].text[:80]!r}")
+        return
+    c = [hx(x) for x in m.groups()]
+    mem = "E11223344 55667788 "
+    legal = "00001122 00000011 00003300 "
+    cases = [("24a", "ld.32B at X+2: alignment fault (id 5), R = the ld, dest not written", c[0]),
+             ("24b", "ld.16L at X+1: alignment fault (id 5), R = the ld, dest not written", c[1]),
+             ("24c", "st.32B at X+2: alignment fault (id 5), R = the st, memory unchanged", c[2]),
+             ("24d", "st.16L at X+3 (crosses a word): alignment fault (id 5), R = the st, memory unchanged", c[3])]
+    for n, (key, text, want) in enumerate(cases, 1):
+        r = runs[f"s{n}"]
+        log = glog(r.text) or []
+        ok = "KA" + mem in r.text and log == [0xF5, want, SENT]
+        rep.item(key, text, ok, f"want KA{mem}.. log f5 {want:x} {SENT:x}; "
+                 f"output {r.text[r.text.find('K'):][:96]!r}, stop [{r.tail.strip()[:50]}]")
+    r = runs["wp"]
+    rep.item("24e", "align: legal ld.16L X+2 / ld.8L X+3 / ld.8H X+1 do not fault and read right; "
+             "an unaligned ld and st on the wrong path behind a jmp do not trap",
+             "K" + mem + legal + "Gg" in r.text, f"output {r.text[r.text.find('K'):][:96]!r}, stop [{r.tail.strip()[:50]}]")
+    r = runs["full"]
+    want = [x for w in c for x in (0xF5, w, SENT)]
+    rep.item("24f", "align: all cases in one run (KAAAAE, 4 records)",
+             "KAAAA" + mem + legal in r.text and glog(r.text) == want,
+             f"output {r.text[r.text.find('K'):][:96]!r}, stop [{r.tail.strip()[:50]}]")
+
+
+def getabs_want(src, width, pb, limit=0x5000):
+    """(dest, flag) of getabs (ISA.md 5 "getabs"): flag = one | zero (any fault) | neg (page: the access
+    reaches the limit or crosses 4KB) | pos (addr: not aligned to the width)"""
+    end = src + width - 1
+    page = end >= limit or (src >> 12) != (end >> 12)
+    addr = src % width != 0
+    flag = 0x40 | (1 if page or addr else 0) | (2 if page else 0) | (4 if addr else 0)
+    return (src + pb) & 0xFFFFFFFF, flag
+
+
+GETABS_SRC = [0x1234, 0x4FFC, 0x4FFD, 0x4FFE, 0x4FFF, 0x5000, 0x0FFD, 0xFFFFF000, 0x6001]
+GETABS_MODES = [("W", "32B", 4), ("S", "16L", 2), ("B", "8L", 1), ("H", "8H", 1)]
+
+
+def t_getabs(rep, pool, a):
+    """int_getabs: getabs in kernel for each dest mode and src (pbase 0x8000; variant b0: pbase 0, .32B
+    only), and getabs in user (privilege fault id 4, dest not written). neg is not compared when pos is set."""
+    names = ["full", "b0"]
+    runs = dict(zip(names, pool.map(lambda v: sim("getabs" if v == "full" else f"getabs_{v}", a.seeds[0]), names)))
+    keys = iter("abcde")
+    for v, pb in (("full", 0x8000), ("b0", 0)):
+        r = runs[v]
+        # the text has no newlines: a mode letter, then its cases "<tag><dest> <flag> "
+        lines = dict(re.findall(r"([WSBH])((?:[a-i][0-9A-F]{8} [0-9A-F]{8} )+)", r.text))
+        for tag, md, width in GETABS_MODES:
+            if v == "b0" and tag != "W":
+                continue
+            got = re.findall(r"([a-i])" + HEX + HEX, lines.get(tag, ""))
+            bad = []
+            for (t, d, f), src in zip(got, GETABS_SRC):
+                wd, wf = getabs_want(src, width, pb)
+                mask = 0xFD if wf & 4 else 0xFF         # pos set: neg is meaningless
+                if hx(d) != wd or hx(f) & mask != wf & mask:
+                    bad.append(f"{t} {src:x}: {d} {f} want {wd:08X} {wf:02X}")
+            rep.item(f"25{next(keys)}", f"getabs .{md}, pbase {pb:#x}: dest = src + pbase (32 bits), "
+                     f"flag zero/neg/pos for {len(GETABS_SRC)} addresses",
+                     len(got) == len(GETABS_SRC) and not bad,
+                     "; ".join(bad) or f"{len(got)} cases, stop [{r.tail.strip()[:50]}]")
+    r = runs["full"]
+    m = re.match(r"L" + HEX, r.text)
+    ug = hx(m.group(1)) if m else 0
+    mv = re.search(r"V" + HEX + HEX + "E", r.text)
+    rep.item("25f", "getabs in user: privilege fault (id 4), R = the getabs, dest not written",
+             bool(m and mv and hx(mv.group(1)) == ug and hx(mv.group(2)) == SENT),
+             f"want V{ug:08X} {SENT:08X}; output {r.text[r.text.find('V'):][:40]!r}")
 
 
 TESTS = {"ext": t_ext, "prec": t_prec, "sled": t_sled, "misp": t_misp, "flc": t_flc, "iret": t_iret,
          "iret2": t_iret2, "iretpre": t_iretpre, "sys": t_sys, "sysprev": t_sysprev, "sysirq": t_sysirq, "nest": t_nest,
-         "wpsys": t_wpsys, "sysmem": t_sysmem, "user": t_user, "sys0": t_sys0, "tbl": t_tbl}
+         "wpsys": t_wpsys, "sysmem": t_sysmem, "user": t_user, "sys0": t_sys0, "tbl": t_tbl,
+         "fault": t_fault, "align": t_align, "getabs": t_getabs}
 
 
 def lock_out():
@@ -933,7 +1020,6 @@ def main():
                 msg = str(e) if isinstance(e, RuntimeError) else f"{type(e).__name__}: {e}\n{traceback.format_exc()}"
                 print(f"{g}: stopped: {msg}", flush=True)
                 rep.item("0", f"group {g} stopped, its other items were not run", False, msg)
-    clash_item(rep)
     sys.exit(0 if rep.show() else 1)
 
 

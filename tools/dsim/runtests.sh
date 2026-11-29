@@ -2,7 +2,7 @@
 # runtests.sh [-j N] [-nobuild] [-c circuit.dig] [name...]
 #   Builds the test programs, runs them on components/<circuit> in parallel (each with -Drom=...,
 #   so boot/rom.bin is not touched) and compares the terminal output with the emulator.
-#   circuit : default computer-32-test.dig (or $DSIM_CIRCUIT); cpu-test.dig still works.
+#   circuit : default computer-32-test.dig (or $DSIM_CIRCUIT).
 #   name : only these tests (default all). Output: program/build/dsim/<name>.sim / .emu
 #   Run from git-bash. Needs Sim compiled into build/ (see README.md).
 cd "$(dirname "$0")"
@@ -20,11 +20,12 @@ while [ $# -gt 0 ]; do
     *) break ;;
   esac
 done
-# Sim options per circuit. computer-32-test: E and run are DipSwitches on the top (no top In),
-# cpu-32 has no probes, so the stall check (PC, com1, com2) taps those nets of cpu-32.
+# Sim options per circuit. computer-32-test: started by the boot sequencer S/R (the same start as
+# inttest.py START), no DipSwitch on the top. cpu-32 has no probes, so the stall check
+# (PC, com1, com2) taps those nets of cpu-32.
 case $CIRC in
-  computer-32-test.dig) COPT='-Ddip=-780,580;-780,620 -Dset= -Dtap=cpu-32.dig:PCS=PC,com1,com2' ;;
-  *) COPT= ;;   # cpu-test.dig: Sim defaults (clock DipSwitch -560,-1640, set=E=1,run=1, probes in the circuit)
+  computer-32-test.dig) COPT='-Ddip= -Dset=S=0,R=1,B_used=0,I-in=0 -Dat=6:R=0;10:S=1;16:S=0 -Dtap=cpu-32.dig:PCS=PC,com1,com2' ;;
+  *) COPT= ;;   # other circuits: Sim defaults (clock DipSwitch -560,-1640, set=E=1,run=1)
 esac
 echo "circuit: components/$CIRC"
 
@@ -41,7 +42,11 @@ T=(
 "fill|fill_nh|1|||"
 "flushstall|flushstall|1|||"
 "ldstmix|ldstmix|1|||"
-"knownbug|knownbug|1|||"     # DIFF expected: the known problems in CLAUDE.md
+"knownbug|knownbug|1|||"     # partial st then ld (errors.md 17), halt after a branch
+"ststld|ststld|1|||"         # two or more stores to one word, then ld: youngest older store
+"selfflush|selfflush|1|||"   # ld passing a late st: self flush, stack restore
+"straddle|straddle|1|||"     # forward from a store at another byte offset of the same word (aligned only)
+"stackmov|stackmov|1|||"     # mov/set/ld/addi to stack next to push/pop/call (errors.md 59 kind)
 "rotate|rotate|1|||"
 "carry|carry|1|||"
 )
@@ -66,12 +71,16 @@ asm() {
 }
 if [ $BUILD = 1 ]; then
   asm "$P/test/selftest.asm" selftest.bin "$P/floatingpoint/float.asm"
-  asm "$P/test/memtest.asm" memtest.bin
-  asm "$P/test/memtest2.asm" memtest2.bin
+  asm "$P/test/memory/memtest.asm" memtest.bin
+  asm "$P/test/memory/memtest2.asm" memtest2.bin
   asm "$P/test/fill.asm" fill_nh.bin
   asm "$P/test/flushstall.asm" flushstall.bin
-  asm "$P/test/ldstmix.asm" ldstmix.bin
+  asm "$P/test/memory/ldstmix.asm" ldstmix.bin
   asm "$P/test/knownbug.asm" knownbug.bin
+  asm "$P/test/memory/ststld.asm" ststld.bin
+  asm "$P/test/memory/selfflush.asm" selfflush.bin
+  asm "$P/test/memory/straddle.asm" straddle.bin
+  asm "$P/test/memory/stackmov.asm" stackmov.bin
   asm "$P/test/rotate.asm" rotate.bin
   asm "$P/test/carry.asm" carry.bin
   asm "$P/calc/calc.asm" calc.bin "$P/floatingpoint/float.asm" "$P/io/io.asm"
@@ -103,7 +112,7 @@ for t in "${T[@]}"; do
   run "$n" "$b" "$z" "$k" "$ek" "$x" &
 done
 wait
-# summary (knownbug is an expected DIFF); exit 1 on an ERROR
+# summary; exit 1 on an ERROR
 echo "summary: $(awk '{print $3}' "$RES" | sort | uniq -c | awk '{printf "%s=%s ", $2, $1}')"
 grep ' ERROR ' "$RES" | sed 's/^== /ERROR: /'
 ! grep -q ' ERROR ' "$RES"
