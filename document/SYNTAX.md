@@ -433,7 +433,7 @@ global section       ; 이름 없는 섹션(.text / .data / .bss)
   - 헤더는 주소에 영향을 주지 않습니다. 프로그램의 첫 바이트(헤더 바로 뒤)가 주소 0(또는 `-org N`)입니다.
   - 시작 라벨은 기본 `_start`이고 `-start <label>`로 바꿉니다. `global`로 내보낸 이름을 먼저 찾고, 없으면 파일 지역 라벨 중에서 찾습니다. 지역 라벨은 한 파일에만 있어야 합니다(여러 파일에 있으면 오류 — `global`로 선언).
   - 라벨이 없으면 링크 오류입니다. 헤더가 필요 없으면 `-raw`를 줍니다(예전 출력과 같음).
-- **dldr (로더)**: dlnk 이미지 여러 개를 하나의 파일로 묶습니다. `-org N`만큼 0을 채운 뒤 `-noload` 앞의 입력, 뒤의 입력 순서로 놓고(`dldr a.bin b.bin -noload c.bin`: a, b는 `true`, c는 `false`), 각 이미지는 dlnk와 같은 이미지 형식(헤더 + 프로그램) 뒤에 워드 `1`을 붙여 씁니다. 출력 순서는 `-little`(기본)/`-big`이고, 프로그램 바이트는 그대로 복사하므로 입력 이미지의 순서와 같아야 합니다(다르면 `image 'x' is big-endian, loading little-endian (use -big)`). 헤더가 없거나 길이보다 짧은 파일(`-raw` 출력 등)은 `'x' is not a linked image with a {start, length} header`로 실패합니다.
+- **dldr (로더)**: dlnk 이미지 여러 개를 하나의 파일로 묶습니다. `-org N`만큼 0을 채운 뒤 `-noload` 앞의 입력, 뒤의 입력 순서로 놓고(`dldr a.bin b.bin -noload c.bin`: a, b는 `true`, c는 `false`), 각 이미지는 dlnk와 같은 이미지 형식(헤더 + 프로그램) 뒤에 표시 워드를 붙여 씁니다. load 이미지(`-noload` 앞)는 `1`, noload 이미지(`-noload` 뒤)는 `0`입니다. boot 로더(`boot/src/boot.asm`)는 이 워드가 0이 아니면 다음 이미지를 계속 복사합니다. 출력 순서는 `-little`(기본)/`-big`이고, 프로그램 바이트는 그대로 복사하므로 입력 이미지의 순서와 같아야 합니다(다르면 `image 'x' is big-endian, loading little-endian (use -big)`). 헤더가 없거나 길이보다 짧은 파일(`-raw` 출력 등)은 `'x' is not a linked image with a {start, length} header`로 실패합니다.
 - 다른 파일의 이름은 `global`/`extern`으로 참조합니다(8절). 그 밖의 이름은 파일마다 따로라서, 여러 파일에 같은 라벨 이름이 있어도 충돌하지 않습니다.
 
 ## 10. 오류 메시지
