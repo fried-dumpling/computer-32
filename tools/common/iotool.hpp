@@ -234,6 +234,7 @@ namespace iotools {
 			std::vector<FlagData> flagList;
 			std::map<std::string, int> flagMap;    // flag text -> index in flagList
 			std::map<int, std::string> values;     // flag bit -> its value
+			std::map<int, int> indexes;            // flag bit -> number of inputs before it (last use)
 			std::vector<char> seperator;
 			std::string errorMessage;
 			std::string synopsis;
@@ -271,6 +272,7 @@ namespace iotools {
 				flags = 0;
 				inputs.clear();
 				this->values.clear();
+				this->indexes.clear();
 				this->errorMessage.clear();
 
 				bool onlyInputs = false;
@@ -308,6 +310,7 @@ namespace iotools {
 						return fail("flag '" + name + "' does not take a value");
 
 					flags |= 1ull << (int)flag.type;
+					this->indexes[(int)flag.type] = (int)inputs.size();
 					for (auto si = flag.follow.cbegin(); si != flag.follow.cend(); ++si)
 						flags |= 1ull << (int)*si;
 				}
@@ -356,6 +359,13 @@ namespace iotools {
 			std::string value(FlagType type, const std::string& fallback = "") const {
 				auto found = this->values.find((int)type);
 				return (found == this->values.end()) ? fallback : found->second;
+			}
+
+			// number of inputs given before the flag (its last use), or `fallback` if it wasn't given;
+			// lets a flag split the inputs (dldr -noload)
+			int index(FlagType type, const int fallback = -1) const {
+				auto found = this->indexes.find((int)type);
+				return (found == this->indexes.end()) ? fallback : found->second;
 			}
 
 			const std::string& error(void) const {

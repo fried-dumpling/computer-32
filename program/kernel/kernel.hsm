@@ -1,0 +1,10 @@
+; API header for kernel
+; 
+;
+
+; API
+#ifdef KERNEL_IMPL
+
+#else
+
+#endif
