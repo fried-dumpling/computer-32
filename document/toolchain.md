@@ -19,10 +19,12 @@ tools/
                main.cpp        dlnk 진입점
   common/      format.hpp      오브젝트 파일 형식 (namespace format_data) — dasm/dlnk 공유
                iotool.hpp      파일 IO, 경로, 터미널 인자 파서·오류 출력 (namespace iotools)
+  loader/      loader.hpp      dldr 본체 (이미지 배치, 각 이미지 뒤 표시 워드: load 1 / noload 0)
+               main.cpp        dldr 진입점
   hexdump/     hexdump.cpp
   emu/         isa32emu.py     명령어 수준 에뮬레이터 (CLAUDE.md "Emulator")
   dsim/        헤드리스 회로 시뮬레이터 (tools/dsim/README.md)
-  build-asm.cmd / build-lnk.cmd / build-hex.cmd   → bin/dasm.exe, bin/dlnk.exe, bin/hexdump.exe
+  build-asm.cmd / build-lnk.cmd / build-ldr.cmd / build-hex.cmd   → bin/dasm.exe, bin/dlnk.exe, bin/dldr.exe, bin/hexdump.exe
 ```
 
 - 모든 소스는 헤더 온리이고 `main.cpp` 하나를 `g++ -std=c++17 -O2`로 컴파일합니다. 빌드 스크립트는 자기 위치 기준 상대경로를 쓰고, `g++`가 PATH에 없거나 실패하면 exit 1.
@@ -53,7 +55,7 @@ tools/
 - `#include<path>`: `handleReplace`가 `includeCallback`(소유형 `FunctionRef`, 람다를 힙에 복사)을 그 자리에서 호출해 파일을 읽고 lex + 공백 제거까지 끝난 토큰을 받아 바로 끼워 넣습니다. 지우기와 끼워 넣기는 한 호출 안에서 합니다(나눠 두면 `#include`가 마지막 토큰일 때 `erase()`가 `end()`를 돌려줘 끼워 넣기가 사라짐).
   - 경로는 `normalizePath`(`.`/`..` 접기, 출력 구분자 `\`)로 정규화해 `includedFiles`(set)에 넣고, 이미 있으면 `DUPLICATE_INCLUDE`(중복·순환·자기 자신 모두). 입력 파일은 `main`에서 `iotools::absolutePath`(cwd 기준)로 절대경로화.
   - 읽은 텍스트가 `\n`으로 안 끝나면 하나 붙여 줄 계산이 어긋나지 않게 합니다.
-- `#ifdef`/`#ifndef`/`#end`: `PreprocData::ifOpen`(열린 블록의 여는 토큰 스택)과 `removeDepth`(제거 중인 블록 안 중첩 지시어 깊이). 매크로 본문 안의 조건부는 확장 시점에 평가됩니다.
+- `#ifdef`/`#ifndef`/`#else`/`#end`: `PreprocData::ifOpen`(열린 블록의 여는 토큰 스택), `ifElse`(블록별로 `#else`를 지났는지)와 `removeDepth`(제거 중인 블록 안 중첩 지시어 깊이). `#else`는 제거 상태와 일반 상태를 서로 바꿉니다(깊이 0일 때만). 매크로 본문 안의 조건부는 확장 시점에 평가됩니다.
 - 매크로: 닫는 `)`에서 "쉼표가 있었거나 인자 토큰이 있으면" 마지막 인자를 넣고, 개수가 다르면 `MACRO_ARG_COUNT_MISMATCH`. 인자 0개 매크로는 `(` 없이도 즉시 확장, 인자 있는 매크로가 `(` 없이 오면 `EXPECTED_MACRO_CALL`. 확장은 `expandMacro()`.
 
 ### 3.3 문법
@@ -90,6 +92,7 @@ tools/
 - `Section{name, type, start, end, size}` — `size`는 주소 공간(bss 포함). `Mapper{sectionName, byteIndex, offset, size, exprIndex}`. `Identifier{name, section, sectionIndex, value}`(상수면 `sectionIndex = (u32)-1`). `expressions`는 `Operation` RPN 목록이 `EOX`(type 0)로 끝남. 문자열은 NUL 종단.
 - `Format::loadRaw`는 `bool`: 헤더 크기, 구역 연속성·범위, 레코드 경계(NUL, 고정 필드, EOX), 섹션 범위를 검사합니다. 실패하면 dlnk가 `invalid object file`.
 - **형식을 바꾸면 예전 `.o`는 못 읽습니다** — 다시 어셈블해야 합니다.
+- `Image{start, length, endian, data}`: dlnk 출력(-raw 아님) 형식. `getRaw(out, Endian)`은 `{start, length}` + 프로그램을 그 순서로 쓰고, BIG이면 앞에 `0xFFFFFFFF`를 붙입니다. `loadRaw`는 첫 워드가 `0xFFFFFFFF`면 BIG(`endian`에 기록), 아니면 LITTLE로 읽고, 헤더 뒤에 `length` 바이트 이상 있는지 검사해 정확히 `length` 바이트만 가져옵니다(뒤는 무시). dlnk `addHeader`가 `totalBin`을 `Image`로 만들어 씁니다.
 - 이름 mangling(`formatData`, `mangleLabel`): 라벨·섹션 이름은 `<출력 오브젝트 base name>#<이름>`(빈 섹션 이름도 `file#`). `global` 라벨과 `global section`은 원래 이름, 재배치 식의 이름은 global 또는 extern이면 원래 이름. 그래서 링크할 오브젝트들은 파일 이름이 달라야 합니다.
 
 ## 4. 링커 (dlnk)

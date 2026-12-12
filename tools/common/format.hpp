@@ -48,6 +48,16 @@ namespace format_data {
 		list.push_back(conv.u8data[0]);
 	}
 
+	// a word in the given byte order (target binary data, e.g. Image::getRaw for dldr)
+	inline void push32(std::vector<u8>& list, u32 inst, Endian endian) {
+		if (endian == Endian::BIG) {
+			push32(list, inst);
+			return;
+		}
+		for (int i = 0; i < 4; i++)
+			list.push_back((u8)(inst >> (8 * i)));
+	}
+
 	inline u32 read32(std::vector<u8>::const_iterator& it) {
 		union {
 			u32 u32data;
@@ -59,6 +69,16 @@ namespace format_data {
 		conv.u8data[1] = *(it++);
 		conv.u8data[0] = *(it++);
 		return conv.u32data;
+	}
+
+	// a word in the given byte order
+	inline u32 read32(std::vector<u8>::const_iterator& it, Endian endian) {
+		if (endian == Endian::BIG)
+			return read32(it);
+		u32 value = 0;
+		for (int i = 0; i < 4; i++)
+			value |= (u32)*(it++) << (8 * i);
+		return value;
 	}
 
 	typedef struct _Section {
@@ -369,6 +389,67 @@ namespace format_data {
 			return true;
 		}
 	} Format;
+
+	// linked program image (dlnk output without -raw, dldr output per image):
+	//   little: {start, length} little-endian words + program
+	//   big:    0xFFFFFFFF, {start, length} big-endian words + program
+	// loadRaw() picks the order from the first word (0xFFFFFFFF = big), so a little image
+	// can't start at 0xFFFFFFFF.
+	typedef struct _Image {
+		u32 start;
+		u32 length;
+		Endian endian;
+		std::vector<u8> data;
+
+		void clear() {
+			this->start = 0;
+			this->length = 0;
+			this->endian = Endian::LITTLE;
+			this->data.clear();
+		}
+
+		bool getRaw(std::vector<u8>& out, Endian endian = Endian::BIG) const {
+			if (endian == Endian::BIG) {
+				out.push_back(0xFF);
+				out.push_back(0xFF);
+				out.push_back(0xFF);
+				out.push_back(0xFF);
+			}
+				
+			push32(out, start, endian);
+			push32(out, length, endian);
+			out.insert(out.end(), data.begin(), data.end());
+
+			return true;
+		}
+
+		// reads one image from the start of `in` (bytes after its program are ignored)
+		bool loadRaw(const std::vector<u8>& in) {
+			size_t header = sizeof(u32) * 2;
+			if (in.size() < header)
+				return false;
+
+			auto it = in.cbegin();
+			this->endian = Endian::LITTLE;
+			if (in[0] == 0xFF && in[1] == 0xFF && in[2] == 0xFF && in[3] == 0xFF) {
+				this->endian = Endian::BIG;
+				header += sizeof(u32);
+				if (in.size() < header)
+					return false;
+				it += sizeof(u32);
+			}
+			this->start = read32(it, this->endian);
+			this->length = read32(it, this->endian);
+
+			if (in.size() - header < this->length)
+				return false;
+			this->data.assign(it, it + this->length);
+
+			return true;
+		}
+	} Image;
+
+
 }
 
 #endif
