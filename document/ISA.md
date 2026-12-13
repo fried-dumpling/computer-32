@@ -350,7 +350,7 @@ ALU 명령(`add`–`testi`, op 00–19)은 모두 bit 00–05를 씁니다. 명�
 | 1A | `set` | dest | imm (0~65535) | | dest = imm |
 | 1B | `sets` | dest | imm | | dest = imm (higher set sign) |
 | 1C | `mov` | dest | src | u.u | dest = src |
-| 1D | `block` | u.u | | md | 파이프라인 차단. md bit 0 = restart & serialize: 앞 명령어가 끝난 뒤 다음 명령어부터 fetch를 다시 시작(자기 수정 코드, fence). 나머지 md 비트는 미사용. 어셈블러 `block` / `block.srl` / `block <md>` |
+| 1D | `block` | u.u | | md | 파이프라인 차단. md bit 0 = restart & serialize: 앞 명령어가 끝난 뒤 다음 명령어부터 fetch를 다시 시작(자기 수정 코드, fence). 나머지 md 비트는 미사용. 어셈블러 `block` / `block.srl` |
 | 1E | `pop` | dest | u.u | | dest = stack.pop() |
 | 1F | `push` | src | u.u | | stack.push(src) |
 | 20–3F | `ld`+base | dest | off (-32768~32767) | | dest = RAM[base + off] |

@@ -33,7 +33,7 @@ def dis(w):
     if op==0x78: return f'{n} {r(a)}, {"pri" if c&0x80 else "vec"} | {c&0x3F}'        # interld
     if op in (0x7A,0x7B): return f'{n} {r(a)}, {EXT.get(c,f"ext{c}")}'
     if op in (0x7C,0x7F): return f'{n} {c}'
-    if op==0x1D: return n if c==0 else ('block.srl' if c==1 else f'block {c:#x}')   # md in byte 3
+    if op==0x1D: return n if c==0 else ('block.srl' if c==1 else f'block md={c:#x}')   # md in byte 3
     if op==0x7E: return f'{"flush" if c&0x80 else "inval"} {r(a)}, {b-256 if b&0x80 else b}, {c&0x7F:#x}'
     return f'{n} {r(a)}, {imm:#x}'
 raw='-raw' in sys.argv

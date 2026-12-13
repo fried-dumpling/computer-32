@@ -1196,8 +1196,6 @@ namespace assembler {
 
 			ctlid,
 			blockmd,
-			blockimm,
-			blockexpr,
 			cacheid,
 			intid,
 
@@ -1328,8 +1326,6 @@ namespace assembler {
 
 			{ NonterminalType::ctlid, "ctlid" },
 			{ NonterminalType::blockmd, "blockmd" },
-			{ NonterminalType::blockimm, "blockimm" },
-			{ NonterminalType::blockexpr, "blockexpr" },
 			{ NonterminalType::cacheid, "cacheid" },
 			{ NonterminalType::intid, "intid" },
 
@@ -1519,11 +1515,8 @@ namespace assembler {
 			{ { NT::intruction, AT::instruction_RI, -1 }, { { TT::sets, true, false }, { NT::reg, true, false }, { TT::comma, false, false }, {NT::immidate16, true, false } } },
 			{ { NT::intruction, AT::instruction_RR, -1 }, { { TT::mov, true, false }, { NT::reg, true, false }, { TT::comma, false, false }, {NT::reg, true, false } } },
 
-			// block, block md, block.srl: md in byte 3 (bit 0 = serialize); block.<md keyword> like jmp.<flag>.
-			// The md operand is a number or ( expr ), never a bare identifier: `block` followed by a
-			// label line would otherwise read the label's name as the md expression
+			// block, block.srl: md in byte 3 (bit 0 = serialize); block.<md keyword> like jmp.<flag>
 			{ { NT::intruction, AT::instruction_N, -1 }, { { TT::block, true, false } } },
-			{ { NT::intruction, AT::instruction_CTL, -1 }, { { TT::block, true, false }, { NT::blockimm, true, false } } },
 			{ { NT::intruction, AT::instruction_CTL, -1 }, { { TT::block, true, false }, { TT::dot, false, false }, { NT::blockmd, true, false } } },
 
 			{ { NT::intruction, AT::instruction_R, -1 }, { { TT::push, true, false }, {NT::reg, true, false } } },
@@ -1622,10 +1615,6 @@ namespace assembler {
 
 			{ { NT::immidate16, AT::immidate16, -1 }, { { NT::expression, true, false } } },
 			{ { NT::immidate8, AT::immidate8, -1 }, { { NT::expression, true, false } } },
-			// block md: an immidate8 whose expression can't start with an identifier (see block)
-			{ { NT::blockimm, AT::immidate8, -1 }, { { NT::blockexpr, true, false } } },
-			{ { NT::blockexpr, AT::__epsilon, 1 }, { { TT::openparen, false, false }, { NT::expressionL13, true, true }, { TT::closeparen, false, false } } },
-			{ { NT::blockexpr, AT::__epsilon, 0 }, { { NT::number, false , false } } },
 
 			{ { NT::label, AT::label, 0 }, { { TT::identifier, false, false }, { TT::colon, false, false } } },
 			{ { NT::equate, AT::equate, 0 }, { { TT::identifier, false, false }, { TT::equ, false, false }, { NT::expression, true, false } } },
@@ -3256,7 +3245,7 @@ namespace assembler {
 		}
 	}
 
-	const unsigned long long version = 421;
+	const unsigned long long version = 422;
 
 	namespace cache {
 		using u64 = unsigned __int64;

@@ -277,7 +277,7 @@ msg: 8, "Hi\n\0"            ; 48 69 0A 00 00 00 00 00
 | `getabs` | `getabs R1, R2` | `7D R1 R2 00` |
 | `flush` / `inval` | `flush R, I8, <cache>` | `7E R m id`. ISA의 `cache` 명령 하나이고, `flush`는 id에 md 비트(0x80)를 켜고 `inval`은 끕니다. m은 부호 있는 8비트(-128~127, 하위 8비트로 인코딩) |
 | `atom` | `atom I8` | `7F 00 00 len`: 뒤따르는 len개 명령어를 원자적으로 실행 |
-| `block` | `block` / `block.srl` / `block <md>` | `1D 00 00 md`: md bit 0 = serialize(앞 명령어가 다 끝난 뒤 다음 명령어부터 fetch를 다시 시작). 나머지 비트는 아직 쓰지 않음. 피연산자가 없으면 md = 0 |
+| `block` | `block` / `block.srl` | `1D 00 00 md`: md bit 0 = serialize(앞 명령어가 다 끝난 뒤 다음 명령어부터 fetch를 다시 시작). 나머지 비트는 아직 쓰지 않음. 피연산자가 없으면 md = 0 |
 
 `ldexp`/`stexp`의 `<ex>`와 `flush`/`inval`의 `<cache>` 값:
 
@@ -295,10 +295,9 @@ ex-6 – ex-11(값 6~11)는 예약이라 이름이 없습니다. 2026-11-16 시�
 `<cache>`는 `|`로 여러 개를 합칠 수 있습니다: `inval R, 0, L1I | L1D`(id 0x03). 각 이름은 한 번에 하나씩만 쓰는 비트이고, 같은 이름을 두 번 써도 오류는 아닙니다.
 
 `block`의 md:
-- `block` = `1D 00 00 00`(기존 그대로), `block.srl` = `block 1` = `1D 00 00 01`. `block.srl`은 `jmp.<flag>`처럼 점 뒤에 md 이름을 씁니다(`srl` = serialize, bit 0).
-- `<md>`는 **숫자 리터럴 하나 또는 괄호로 묶은 식**입니다: `block 1`, `block 0x81`, `block (MD | 2)`. 괄호로 묶은 `#define` 값(`#define MD (1)`)은 그대로 `block MD`로 씁니다. 식이 이름으로 시작하면(`block x`, `block x + 1`; x가 라벨·`equ`·extern 이름) `unexpected token` 오류이니 `block (x)`처럼 괄호로 묶습니다. `block` 다음 줄의 라벨(`lab:`)을 md 식으로 읽지 않게 하기 위한 제한입니다.
-- md는 다른 `imm8`처럼 하위 8비트만 씁니다(`block 0x1FF` → `FF`). extern 심볼은 링크할 때 8비트 필드로 패치합니다.
-- `srl`은 `block.` 뒤에만 옵니다(`block srl`, `pctl srl`, `block.enable`, `block.1`은 오류).
+- `block` = `1D 00 00 00`(기존 그대로), `block.srl` = `1D 00 00 01`. `block.srl`은 `jmp.<flag>`처럼 점 뒤에 md 이름을 씁니다(`srl` = serialize, bit 0).
+- md를 숫자로 직접 쓰는 형식은 없습니다(`block 1`은 오류). 다른 md 비트가 생기면 `block.<이름>`으로 추가합니다.
+- `srl`은 `block.` 뒤에만 옵니다(`block srl`, `pctl srl`, `block.enable`, `block.1`, `block 1`은 오류).
 
 `<int>`는 `<md> | <id>`입니다. byte 3에 md가 bit 7, id가 bit 5–0으로 들어가고, bit 6은 0입니다.
 - md는 `vec`(0) 또는 `pri`(0x80)이며 반드시 먼저 씁니다.
