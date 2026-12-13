@@ -66,7 +66,7 @@ namespace assembler {
 
 			cpuid, istack, intlevel, inttmplv, pagebase, plimit,
 			enable, disable,
-			serialize,
+			srl,
 			L1D, L1I, TLB, L2, ALL,
 			vec, pri,
 
@@ -203,7 +203,7 @@ namespace assembler {
 				{ "pagelimit", TokenType::plimit },
 				{ "enable", TokenType::enable },
 				{ "disable", TokenType::disable },
-				{ "serialize", TokenType::serialize },
+				{ "srl", TokenType::srl },
 				{ "L1D", TokenType::L1D },
 				{ "L1I", TokenType::L1I },
 				{ "TLB", TokenType::TLB },
@@ -380,7 +380,7 @@ namespace assembler {
 			{ TokenType::plimit, "plimit" },
 			{ TokenType::enable, "enable" },
 			{ TokenType::disable, "disable" },
-			{ TokenType::serialize, "serialize" },
+			{ TokenType::srl, "srl" },
 			{ TokenType::L1D, "L1D" },
 			{ TokenType::L1I, "L1I" },
 			{ TokenType::TLB, "TLB" },
@@ -1519,12 +1519,12 @@ namespace assembler {
 			{ { NT::intruction, AT::instruction_RI, -1 }, { { TT::sets, true, false }, { NT::reg, true, false }, { TT::comma, false, false }, {NT::immidate16, true, false } } },
 			{ { NT::intruction, AT::instruction_RR, -1 }, { { TT::mov, true, false }, { NT::reg, true, false }, { TT::comma, false, false }, {NT::reg, true, false } } },
 
-			// block, block md, block serialize: md in byte 3 (bit 0 = serialize). The md operand is a
-			// number or ( expr ), never a bare identifier: `block` followed by a label line would
-			// otherwise read the label's name as the md expression
+			// block, block md, block.srl: md in byte 3 (bit 0 = serialize); block.<md keyword> like jmp.<flag>.
+			// The md operand is a number or ( expr ), never a bare identifier: `block` followed by a
+			// label line would otherwise read the label's name as the md expression
 			{ { NT::intruction, AT::instruction_N, -1 }, { { TT::block, true, false } } },
 			{ { NT::intruction, AT::instruction_CTL, -1 }, { { TT::block, true, false }, { NT::blockimm, true, false } } },
-			{ { NT::intruction, AT::instruction_CTL, -1 }, { { TT::block, true, false }, { NT::blockmd, true, false } } },
+			{ { NT::intruction, AT::instruction_CTL, -1 }, { { TT::block, true, false }, { TT::dot, false, false }, { NT::blockmd, true, false } } },
 
 			{ { NT::intruction, AT::instruction_R, -1 }, { { TT::push, true, false }, {NT::reg, true, false } } },
 			{ { NT::intruction, AT::instruction_R, -1 }, { { TT::pop, true, false }, {NT::reg, true, false } } },
@@ -1569,7 +1569,7 @@ namespace assembler {
 			{ { NT::ctlid, AT::ctlid, -1 }, { { TT::enable, true, false } } },
 			{ { NT::ctlid, AT::ctlid, -1 }, { { TT::disable, true, false } } },
 			// block md keywords share ctlid's evaluation (ctlBase) but only block accepts them
-			{ { NT::blockmd, AT::ctlid, -1 }, { { TT::serialize, true, false } } },
+			{ { NT::blockmd, AT::ctlid, -1 }, { { TT::srl, true, false } } },
 
 			{ { NT::cacheid, AT::cacheid, -1 }, { { TT::ALL, true, false } } },
 			{ { NT::cacheid, AT::cacheid, -1 }, { { TT::L2, true, false } } },
@@ -1841,7 +1841,6 @@ namespace assembler {
 				INITIALIZER_TOO_LONG, // list has more elements / string more bytes than the total size holds
 				GLOBAL_SECTION_UNDEFINED,  // `global section name` but no section of that name in this file
 				REGISTER_OUT_OF_RANGE,    // gen[n]/reg[n] with a constant n above 24 (would alias the special registers)
-				BLOCK_MD_OUT_OF_RANGE,    // block md with a constant outside 0..255
 				ALIGN_DEPENDENCY          // an aligned allocate's size uses a label that is placed after its own padding
 			};
 
@@ -1857,7 +1856,6 @@ namespace assembler {
 				case EvaluateError::INITIALIZER_TOO_LONG: return "initializer too long";
 				case EvaluateError::GLOBAL_SECTION_UNDEFINED: return "global section is not defined in this file";
 				case EvaluateError::REGISTER_OUT_OF_RANGE: return "register index out of range (0..24)";
-				case EvaluateError::BLOCK_MD_OUT_OF_RANGE: return "block md out of range (0..255)";
 				case EvaluateError::ALIGN_DEPENDENCY: return "size depends on a label placed after its own alignment (use nonalign)";
 				}
 				return "unknown error";
@@ -2218,7 +2216,7 @@ namespace assembler {
 			std::map<TokenType, u32> ctlBase = {
 				{ TokenType::disable, 0 },
 				{ TokenType::enable, 1 },
-				{ TokenType::serialize, 1 }	// block md bit 0
+				{ TokenType::srl, 1 }	// block md bit 0 (serialize)
 			};
 
 			std::map<TokenType, u32> cacheBase = {
@@ -2964,14 +2962,6 @@ namespace assembler {
 					appendReplace(data->instructionValue[cur].replace, data->instructionValue[cur->child[2]].replace, 0);
 					goto pushInstruction;
 				case (u64)ASTNodeType::instruction_CTL + (u64)TokenType::__end:
-					// block md: a constant must fit in byte 3 (immidate8 alone would cut it to 8 bits)
-					if ((TokenType)cur->child[0]->type == TokenType::block && cur->child[1]->type == (u64)ASTNodeType::immidate8 + (u64)TokenType::__end) {
-						auto find = data->expressionValue.find(cur->child[1]->child[0]);
-						if (find != data->expressionValue.end() && find->second.type == ExprType::CONSTANT && (find->second.value < 0 || find->second.value > 0xFF)) {
-							data->errorName = "block " + std::to_string(find->second.value);
-							return (int)EvaluateError::BLOCK_MD_OUT_OF_RANGE;
-						}
-					}
 					data->instructionValue[cur].data = (instructionBase[(TokenType)cur->child[0]->type] << 24) + data->instructionValue[cur->child[1]].data;
 					appendReplace(data->instructionValue[cur].replace, data->instructionValue[cur->child[1]].replace, 0);
 					goto pushInstruction;
@@ -3266,7 +3256,7 @@ namespace assembler {
 		}
 	}
 
-	const unsigned long long version = 420;
+	const unsigned long long version = 421;
 
 	namespace cache {
 		using u64 = unsigned __int64;
