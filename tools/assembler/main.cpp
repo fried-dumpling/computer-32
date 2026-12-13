@@ -31,6 +31,7 @@ enum AsmFlag {
 	FLAG_BIN,
 	FLAG_BIG,
 	FLAG_LITTLE,
+	FLAG_NOALIGN,
 	FLAG_HELP,
 	FLAG_HELP_LONG
 };
@@ -57,6 +58,7 @@ int main(int argc, char* argv[]) {
 		{ "-bin",     FLAG_BIN,       false, {}, "print the section bytes and the object file" },
 		{ "-big",     FLAG_BIG,       false, {}, "emit big-endian code/data" },
 		{ "-little",  FLAG_LITTLE,    false, {}, "emit little-endian code/data (default)" },
+		{ "-noalign", FLAG_NOALIGN,   false, {}, "disable word align" },
 		{ "-h",       FLAG_HELP,      false, {}, "show this help" },
 		{ "-help",    FLAG_HELP_LONG, false, {}, "show this help" },
 	}, 1, { ' ', '\t' }, iotools::executable + " <input file> [-o <output file>] [flags]");
@@ -75,9 +77,13 @@ int main(int argc, char* argv[]) {
 	bool dumpPreproc = CLI::has(flags, FLAG_PREPROC);
 	bool dumpEvaluate = CLI::has(flags, FLAG_EVAL);
 	bool dumpBinary = CLI::has(flags, FLAG_BIN);
+
 	if (CLI::has(flags, FLAG_BIG) && CLI::has(flags, FLAG_LITTLE))
 		return iotools::Terminal::usageError("-big and -little cannot be used together", terminal.usage());
+
 	assembler::bigEndian = CLI::has(flags, FLAG_BIG);
+	assembler::wordAlign = !CLI::has(flags, FLAG_NOALIGN);
+
 	std::string inputArg = inputs[0];
 	std::string outputFile = terminal.value(FLAG_OUTPUT);
 

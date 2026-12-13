@@ -19,7 +19,7 @@ tools/
                main.cpp        dlnk 진입점
   common/      format.hpp      오브젝트 파일 형식 (namespace format_data) — dasm/dlnk 공유
                iotool.hpp      파일 IO, 경로, 터미널 인자 파서·오류 출력 (namespace iotools)
-  loader/      loader.hpp      dldr 본체 (이미지 배치, 각 이미지 뒤 표시 워드: load 1 / noload 0)
+  loader/      loader.hpp      dldr 본체 (이미지를 입력 순서대로 그대로 이어 붙임)
                main.cpp        dldr 진입점
   hexdump/     hexdump.cpp
   emu/         isa32emu.py     명령어 수준 에뮬레이터 (CLAUDE.md "Emulator")
@@ -88,8 +88,8 @@ tools/
 
 ### 3.5 오브젝트 형식 (`common/format.hpp`)
 
-- 헤더 14필드(56바이트, 첫 필드는 헤더 크기): 6개 구역 `sections`/`binary`/`mapper`/`expressions`/`definedIdentifier`/`usedIdentifier`의 start/end + `endian`(LITTLE=0, BIG=1). 메타데이터 자체(`push32`/`read32`)는 항상 빅엔디안.
-- `Section{name, type, start, end, size}` — `size`는 주소 공간(bss 포함). `Mapper{sectionName, byteIndex, offset, size, exprIndex}`. `Identifier{name, section, sectionIndex, value}`(상수면 `sectionIndex = (u32)-1`). `expressions`는 `Operation` RPN 목록이 `EOX`(type 0)로 끝남. 문자열은 NUL 종단.
+- 헤더 15필드(60바이트, 첫 필드는 형식 버전 `format_data::version`(지금 100, 다르면 거부), 둘째는 헤더 크기): 6개 구역 `sections`/`binary`/`mapper`/`expressions`/`definedIdentifier`/`usedIdentifier`의 start/end + `endian`(LITTLE=0, BIG=1). 메타데이터 자체(`push32`/`read32`)는 항상 빅엔디안.
+- `Section{name, type, start, end, size, alignment}` — `size`는 주소 공간(bss 포함), `alignment`는 섹션의 정렬(0/1/2/4): data/bss는 안의 데이터 중 최대, `.text`는 4, `-noalign`이면 전부 0. dlnk는 이 값대로 배치합니다. `Mapper{sectionName, byteIndex, offset, size, exprIndex}`. `Identifier{name, section, sectionIndex, value}`(상수면 `sectionIndex = (u32)-1`). `expressions`는 `Operation` RPN 목록이 `EOX`(type 0)로 끝남. 문자열은 NUL 종단.
 - `Format::loadRaw`는 `bool`: 헤더 크기, 구역 연속성·범위, 레코드 경계(NUL, 고정 필드, EOX), 섹션 범위를 검사합니다. 실패하면 dlnk가 `invalid object file`.
 - **형식을 바꾸면 예전 `.o`는 못 읽습니다** — 다시 어셈블해야 합니다.
 - `Image{start, length, endian, data}`: dlnk 출력(-raw 아님) 형식. `getRaw(out, Endian)`은 `{start, length}` + 프로그램을 그 순서로 쓰고, BIG이면 앞에 `0xFFFFFFFF`를 붙입니다. `loadRaw`는 첫 워드가 `0xFFFFFFFF`면 BIG(`endian`에 기록), 아니면 LITTLE로 읽고, 헤더 뒤에 `length` 바이트 이상 있는지 검사해 정확히 `length` 바이트만 가져옵니다(뒤는 무시). dlnk `addHeader`가 `totalBin`을 `Image`로 만들어 씁니다.

@@ -6,10 +6,10 @@
 ## 1. 도구 사용법
 
 ```
-dasm <input.txt> [-o <output.o>] [-big|-little] [-file] [-token] [-preproc] [-eval] [-bin]
+dasm <input.txt> [-o <output.o>] [-big|-little] [-noalign] [-file] [-token] [-preproc] [-eval] [-bin]
 dlnk <input1.o> [input2.o ...] [-o <output.bin>] [-big|-little] [-org N] [-padbss] [-raw | -start <label>] [-v]
 hexdump <file> [-o <output.txt>] [-big|-little] [-nodec] [-width N] [-bundle N]
-dldr <image1> [image2 ...] [-noload <image> ...] [-o <output.bin>] [-big|-little] [-org N] [-v]
+dldr <image1> [image2 ...] [-o <output.bin>] [-big|-little] [-org N] [-v]
 ```
 
 | 도구 | 옵션 | 동작 |
@@ -17,6 +17,7 @@ dldr <image1> [image2 ...] [-noload <image> ...] [-o <output.bin>] [-big|-little
 | 공통 | `-o <파일>` | 출력 파일. 기본값: dasm은 입력 파일 확장자를 `.o`로 바꾼 이름, dlnk·dldr는 `a.out`, hexdump는 stdout |
 | 공통 | `-h`, `-help` | 사용법 출력 |
 | 공통 | `-little`, `-big` | 바이트 순서. 기본은 `-little`, 둘을 같이 주면 오류 (아래 참고) |
+| dasm | `-noalign` | `.data`/`.bss` 데이터의 자동 정렬을 끔 (4절) |
 | dasm | `-file` | 입력 파일 원문 |
 | dasm | `-token` | 렉서 토큰 목록 |
 | dasm | `-preproc` | 전처리 후 토큰 목록 |
@@ -27,7 +28,6 @@ dldr <image1> [image2 ...] [-noload <image> ...] [-o <output.bin>] [-big|-little
 | dlnk | `-raw` | 헤더 없이 프로그램만 출력 (9절) |
 | dlnk | `-start <label>` | 헤더의 시작 주소로 쓸 라벨 (기본 `_start`, 9절). `-raw`와 같이 쓸 수 없음 |
 | dlnk | `-v` | 링크 요약(`linked N file(s) -> ...`)을 stderr에 출력 |
-| dldr | `-noload` | 이 옵션 뒤의 입력은 로드하지 않는 이미지(`false`), 앞의 입력은 로드하는 이미지(`true`)로 넘김. 없으면 전부 `true` (9절) |
 | dldr | `-org N` | 첫 이미지 앞에 채울 0 바이트 수 (기본 0) |
 | dldr | `-v` | 요약(`loaded N image(s) -> ...`)을 stderr에 출력 |
 | hexdump | `-nodec` | 오른쪽 문자 열 없이 16진수만 |
@@ -41,7 +41,7 @@ dldr <image1> [image2 ...] [-noload <image> ...] [-o <output.bin>] [-big|-little
 
 - dasm: 명령어 워드와 데이터 값을 이 순서로 씁니다. 오브젝트 파일에 순서가 기록됩니다(오브젝트 자체의 헤더·표는 항상 같은 형식).
 - dlnk: 모든 입력 오브젝트가 같은 순서여야 합니다. 다르면 `object file 'x.o' is big-endian, linking little-endian (use -big)`로 실패합니다. 재배치도 이 순서로 채웁니다.
-- dldr: 헤더 워드(시작 주소, 길이, 이미지 뒤의 워드)를 이 순서로 씁니다. 입력 이미지도 같은 순서여야 합니다(프로그램 바이트는 그대로 복사).
+- dldr: 이미지를 그대로 이어 붙이므로 헤더 워드(시작 주소, 길이)도 이 순서여야 합니다. 입력 이미지도 같은 순서여야 합니다(프로그램 바이트는 그대로 복사).
 - hexdump: 파일 바이트는 그대로 두고 표시만 바꿉니다. `-little`(기본)은 각 묶음(`-bundle`) 안의 바이트를 거꾸로 보여서 리틀엔디안 워드가 값 그대로 읽히고, `-big`은 파일 순서 그대로 보입니다. 오른쪽 문자 열은 항상 파일 순서입니다. 파일 끝에서 모자란 바이트는 리틀엔디안이면 묶음의 왼쪽(상위)이 빕니다.
 - 아래 예시의 바이트는 `-big` 기준으로 적었습니다. `-little`이면 각 값의 바이트가 정확히 거꾸로 놓입니다(예: `4, 0x11223344` → `44 33 22 11`, 명령어 `60 D0 00 04` → `04 00 D0 60`).
 - stdout에는 요청한 출력(덤프)만 나가고, 오류·경고는 stderr로 나갑니다. 성공하면 기본적으로 아무것도 출력하지 않습니다.
@@ -123,7 +123,18 @@ area: 256               ; 256바이트 예약 (바이트는 출력되지 않음)
 - `value`가 라벨처럼 링커가 채워야 하는 값일 때:
   - `size < 4`이면 하위 `size*8`비트만 채워집니다.
   - `size > 4`이면 값 그대로인 4바이트(`-big`은 마지막, `-little`은 처음 4바이트)만 채워지고 나머지는 0입니다.
-- `size`가 4의 배수가 아니면 그 뒤 라벨들이 4바이트 정렬에서 벗어납니다.
+- 정렬: `size, value` 데이터와 `.bss`의 `size` 예약은 크기에 맞춰 섹션 안의 위치를 정렬합니다. `size`가 1이면 정렬하지 않고, 2면 2바이트, 그 밖에는 4바이트 경계로 맞춥니다. 목록은 전체 크기 기준으로 정렬하고, 문자열은 정렬하지 않습니다. `-noalign`을 주면 파일 전체에서 정렬을 끕니다.
+- 정렬되는 데이터 바로 앞의 라벨은 패딩 **뒤** 주소, 즉 데이터의 시작 주소가 됩니다(사이에 `equ`만 있어도 마찬가지). 그 데이터의 `size`가 이 라벨을 쓰면 크기와 주소가 서로를 기다리므로 `size depends on a label placed after its own alignment (use nonalign)` 오류입니다. 섹션 끝의 라벨은 그 섹션의 끝 주소입니다.
+- `$`는 쓰인 자리의 현재 주소, 즉 패딩 **앞** 주소입니다. 예: `b: 1, 0xAA` 다음의 `4, $`는 데이터가 4바이트 경계로 옮겨져도 값은 `b + 1`입니다.
+- `nonalign` 접두어: 데이터 하나만 정렬하지 않으려면 앞에 `nonalign`을 붙입니다. `size, value` 데이터, 목록, `.bss` 예약에 쓸 수 있습니다(문자열은 원래 정렬하지 않으므로 쓰면 `unexpected token`).
+
+```asm
+.data
+msg: 3, "Hi"
+w:   nonalign 4, 0x11223344   ; 주소 3에 그대로 (정렬 안 함)
+.bss
+z:   nonalign 4
+```
 - `.bss`의 형식은 `size`입니다. 주소 공간만 차지하고 최종 바이너리에는 들어가지 않습니다.
 
 ### 목록과 문자열
@@ -295,7 +306,7 @@ ex-6 – ex-11(값 6~11)는 예약이라 이름이 없습니다. 2026-11-16 시�
 
 ### 예약어
 
-명령어 이름, 레지스터 이름, 모드, 플래그, `<ex>`/`<cache>` 이름, `vec`/`pri`, `enable`/`disable`, `global`/`extern`/`equ`/`section`은 라벨이나 `#define` 이름으로 쓸 수 없습니다. 예: `test:`, `pos equ 1`, `ALL:`, `vec:`.
+명령어 이름, 레지스터 이름, 모드, 플래그, `<ex>`/`<cache>` 이름, `vec`/`pri`, `enable`/`disable`, `global`/`extern`/`equ`/`section`/`nonalign`은 라벨이나 `#define` 이름으로 쓸 수 없습니다. 예: `test:`, `pos equ 1`, `ALL:`, `vec:`.
 
 ## 8. 전처리기
 
@@ -421,6 +432,7 @@ global section       ; 이름 없는 섹션(.text / .data / .bss)
 - `-org N`: 처음 배치되는 그룹(text, text가 없으면 data)이 주소 N에서 시작하고 모든 라벨 주소가 N만큼 커집니다. `equ` 상수는 그대로입니다. 바이너리 파일 앞에 N바이트를 채우지는 않으므로, 파일의 첫 바이트가 주소 N에 올라간다고 보면 됩니다. 16비트 즉시값 등 필드보다 큰 주소는 하위 비트만 들어갑니다.
 - 그룹 안에서는 처음 등장한 (종류, 이름) 순서를 따릅니다. 같은 종류·같은 이름의 섹션은 하나로 합쳐지고 입력 파일 순서대로 이어 붙습니다. 섹션 이름은 파일마다 따로라서(`파일명#이름`) 파일 사이에서는 `global section`으로 선언한 섹션만 합쳐집니다(8절).
   - 예: `a.o`에 `.text x`, `.text y`, `b.o`에 `.text x`가 있으면 기본은 `a#x`, `a#y`, `b#x` 순서이고, 두 파일 모두 `global section x`면 `x`(a, b), `a#y` 순서입니다.
+- 정렬: 오브젝트의 각 섹션은 그 안의 데이터 중 가장 큰 정렬(1/2/4, 4절)을 기록합니다. `.text`는 4입니다(`-noalign`으로 만든 오브젝트는 모든 섹션이 0). 링커는 섹션 조각(한 파일 안의 같은 섹션, 파일마다의 부분, 그룹 안의 각 섹션)을 그 정렬의 배수 위치에 놓고, data/bss 그룹의 시작 주소도 그룹 안 최대 정렬로 올립니다. 사이의 빈 곳은 0 바이트로 채웁니다(`-padbss`가 없으면 `.bss` 앞은 채우지 않음). `-org`는 4의 배수로 주어야 정렬이 유지됩니다.
 - `.bss`는 주소만 차지하고 출력 바이너리에는 들어가지 않습니다. 바이너리는 text와 data 바이트뿐입니다. `-padbss`를 주면 `.bss` 크기만큼 0이 바이너리 끝에 붙습니다(주소는 그대로).
 - **헤더 (기본)**: 출력 파일 맨 앞에 헤더가 붙습니다(이미지 형식). 각 필드는 출력 바이트 순서(`-big`/`-little`)의 4바이트 워드입니다. `-big`이면 헤더 앞에 표시 워드 `0xFFFFFFFF`가 하나 더 붙어 12바이트가 됩니다. 읽는 쪽(dldr)은 첫 워드가 `0xFFFFFFFF`이면 빅엔디안, 아니면 리틀엔디안으로 읽습니다(그래서 리틀엔디안 이미지의 시작 주소는 `0xFFFFFFFF`일 수 없음).
 
@@ -433,7 +445,7 @@ global section       ; 이름 없는 섹션(.text / .data / .bss)
   - 헤더는 주소에 영향을 주지 않습니다. 프로그램의 첫 바이트(헤더 바로 뒤)가 주소 0(또는 `-org N`)입니다.
   - 시작 라벨은 기본 `_start`이고 `-start <label>`로 바꿉니다. `global`로 내보낸 이름을 먼저 찾고, 없으면 파일 지역 라벨 중에서 찾습니다. 지역 라벨은 한 파일에만 있어야 합니다(여러 파일에 있으면 오류 — `global`로 선언).
   - 라벨이 없으면 링크 오류입니다. 헤더가 필요 없으면 `-raw`를 줍니다(예전 출력과 같음).
-- **dldr (로더)**: dlnk 이미지 여러 개를 하나의 파일로 묶습니다. `-org N`만큼 0을 채운 뒤 `-noload` 앞의 입력, 뒤의 입력 순서로 놓고(`dldr a.bin b.bin -noload c.bin`: a, b는 `true`, c는 `false`), 각 이미지는 dlnk와 같은 이미지 형식(헤더 + 프로그램) 뒤에 표시 워드를 붙여 씁니다. load 이미지(`-noload` 앞)는 `1`, noload 이미지(`-noload` 뒤)는 `0`입니다. boot 로더(`boot/src/boot.asm`)는 이 워드가 0이 아니면 다음 이미지를 계속 복사합니다. 출력 순서는 `-little`(기본)/`-big`이고, 프로그램 바이트는 그대로 복사하므로 입력 이미지의 순서와 같아야 합니다(다르면 `image 'x' is big-endian, loading little-endian (use -big)`). 헤더가 없거나 길이보다 짧은 파일(`-raw` 출력 등)은 `'x' is not a linked image with a {start, length} header`로 실패합니다.
+- **dldr (로더)**: dlnk 이미지 여러 개를 하나의 파일로 묶습니다. `-org N`만큼 0을 채운 뒤 입력 순서대로 각 이미지(헤더 + 프로그램)를 그대로 이어 붙입니다(`dldr a.bin b.bin`의 출력은 `a.bin`과 `b.bin`을 연결한 것과 같음). 이미지 사이에 표시 워드나 패딩은 없습니다. boot 로더(`boot/src/boot.asm`)는 첫 이미지만 RAM으로 복사하고 그 시작 주소로 점프합니다. 그 뒤 이미지는 ROM에 남아 있으므로 첫 프로그램이 직접 찾아 읽어야 합니다(다음 이미지는 앞 이미지의 `8 + 길이` 바이트 뒤에서 시작하고, 길이가 4의 배수가 아니면 정렬되지 않은 주소에 놓입니다). 출력 순서는 `-little`(기본)/`-big`이고, 프로그램 바이트는 그대로 복사하므로 입력 이미지의 순서와 같아야 합니다(다르면 `image 'x' is big-endian, loading little-endian (use -big)`). 헤더가 없거나 길이보다 짧은 파일(`-raw` 출력 등)은 `'x' is not a linked image with a {start, length} header`로 실패합니다.
 - 다른 파일의 이름은 `global`/`extern`으로 참조합니다(8절). 그 밖의 이름은 파일마다 따로라서, 여러 파일에 같은 라벨 이름이 있어도 충돌하지 않습니다.
 
 ## 10. 오류 메시지
@@ -451,6 +463,6 @@ global section       ; 이름 없는 섹션(.text / .data / .bss)
 |---|---|
 | preprocess | `duplicate include`, `invalid include path`, `macro argument out of range`, `wrong number of macro arguments`, `expected ( after macro name`, `expected identifier after #define`, `#end without matching #ifdef/#ifndef`, `#ifdef/#ifndef without matching #end`, `#else without matching #ifdef/#ifndef`, `duplicate #else`, `unterminated directive` |
 | parse | `unexpected token: <토큰>` (입력 끝이면 `<EOF>`) |
-| evaluate | `missing expression` (정의되지 않은 이름), `negative index` (`gen[-1]`), `register index out of range (0..24)` (`gen[25]`), `not constant` (데이터 크기가 상수가 아님), `invalid size` (음수 크기, 원소 크기가 0 이하이거나 전체 크기를 나누지 못함), `initializer too long` (목록 원소나 문자열이 크기보다 큼), `global symbol is not defined in this file`, `extern symbol is defined in this file`, `global section is not defined in this file` |
+| evaluate | `missing expression` (정의되지 않은 이름), `negative index` (`gen[-1]`), `register index out of range (0..24)` (`gen[25]`), `not constant` (데이터 크기가 상수가 아님), `invalid size` (음수 크기, 원소 크기가 0 이하이거나 전체 크기를 나누지 못함), `initializer too long` (목록 원소나 문자열이 크기보다 큼), `global symbol is not defined in this file`, `extern symbol is defined in this file`, `global section is not defined in this file`, `size depends on a label placed after its own alignment (use nonalign)` |
 | link | `invalid object file '<경로>'`, `undefined symbol '<이름>'`, `duplicate symbol '<이름>'`, `start label '<이름>' is not defined (use -start <label> or -raw)`, `start label '<이름>' is defined locally in more than one file (...); declare it global` |
 | 공통 | `cannot read file '<경로>'`, `cannot write file '<경로>'`, `no input file`, `unknown flag '<옵션>'`, `missing value for '<옵션>'`, `invalid value for '<옵션>': '<값>'`, `unexpected argument '<인자>'` |
