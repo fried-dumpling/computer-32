@@ -70,9 +70,10 @@ dsim으로 찾은 회로 에러를 모아 둔 문서입니다. INT-MMU / buff-ou
 | 58 | 11-27 | alignment fault (id 5) | byte 접근이 fault, word/half 비정렬은 통과; fault id가 MMU 단 명령 | ✅ |
 | 59 | 11-27 | `pop flag` 뒤 ALU | 바로 뒤 ALU가 pop한 flag를 못 보고, 그 ALU의 flag 결과도 사라짐 | ✅ (11-28) |
 | 60 | 11-27 | hex 출력 루프 deadlock | `shiftr` reg + `cmpi`/`subi`/`jmp` 루프가 PC=0x214에서 멈춤 (carry-loopshow) | ✅ (11-28, flush 사이클의 오경로 `ret`) |
+| 61 | 12-13 | `block.srl` 재시작 PC | serialize block이 자기 자신에서 다시 시작해 무한 반복, 고친 첫 판은 프로그램 처음(0x4)으로 감 (serial) | ✅ |
 | — | 10-17 | 기존 알려진 문제 | `halt`가 분기보다 먼저 실행 | ✅ 재현 안 됨 (11-07 `haltbr`), CLAUDE.md에서 삭제 |
 
-남은 것: 16번(❌), 35번의 acp 선(⚠️). 2026-11-28 기준 `runtests.sh` 18개 모두 SAME(knownbug 포함), `inttest` PASS 58입니다.
+남은 것: 16번(❌), 35번의 acp 선(⚠️). 2026-12-13 기준 `runtests.sh` 19개 모두 SAME(knownbug, serial 포함), `inttest` PASS 64입니다.
 
 회귀 테스트(`program/test/`, 설명은 `program/document/test.md`):
 - `flushstall`: 15번 (store K개 + nop N개 뒤 call/ret/jmp/분기 flush) → 모두 PASS (11-05 최종 수정 후)
@@ -82,6 +83,7 @@ dsim으로 찾은 회로 에러를 모아 둔 문서입니다. INT-MMU / buff-ou
 - `ststld`, `straddle`: 54·57번 (같은 word에 store 여럿, 다른 byte offset forward) → 모두 PASS (11-27)
 - `stackmov`, `flagpop`: 59번 (stack/flag 레지스터 쓰기와 push/pop/ALU가 같이 commit) → 모두 PASS (11-28, flagpop은 runtests 밖에서 dsim으로)
 - `carry-loopshow`: 60번 → 에뮬레이터와 같음 (11-28, runtests 밖)
+- `serial`: 61번 (`block.srl` 뒤 자기 수정 코드, 루프/call/taken jmp 직후) → SAME (12-13)
 - `haltbr`: halt 문제 (늦게 풀리는 taken 분기 바로 뒤 halt, H1~H10은 `#define H<n> 1`로 이미지마다) → 모두 PASS (11-07, runtests에는 없음)
 - 인터럽트 / fault(19~53, 58번): `tools/dsim/inttest.py` (`int_*.asm`)
 
@@ -317,7 +319,7 @@ tools 세션이 추가한 테스트(`int_sysprev`, `int_sysirq`, `int_nest`, `in
 - **40. `index-compressor` SI4..7 위치, ROB-INT data select (11-22):** syscall의 ROB-INT 쓰기가 사라지거나 id 0으로 진입. → 사용자 수정 ✅
 - **41. flush 사이클에 issue된 오경로 serialize 명령이 SRL 래치를 남김 (11-22, 14a, 14c, 15a, 16a, 19a):** `RS_FF@5160,-2600`(SRL_HALT)의 S = `CT_ISS-_SRL`, R = clr ∧ inst-sfcomp(저장된 이전 id). 오예측 flush(clr)와 같은 사이클에 오경로 `ldexp`/`iret`이 issue되면 R이 이전 id를 봐서 0, S만 들어가 frontend가 영원히 멈춤. 최소 재현 `jmp.one main; nop; ldexp; iret; main:`. → 사용자 수정 ✅
 - **42. fault의 R(복귀 PC) (11-23, 23a~23f):**
-  - 처음: E-clr이 PC를 `HALT_PC`(Register@1580,4240, en = `CT_TRAP-_LD`, TRAP 유닛 명령의 PC만 담음) + 4로 복구. fault 때는 갱신되지 않아 마지막 kernel `iret`(0x810) + 4 = 0x814가 R이 됨(`int-pc` = INT_ISS 때의 `PCS_DC` = 복구된 fetch PC). 예전 int_user의 같은 store 무한 반복도 같은 원인.
+  - 처음: E-clr이 PC를 `HALT_PC`(Register@1580,4240, 12-13에 없어짐(61번), en = `CT_TRAP-_LD`, TRAP 유닛 명령의 PC만 담음) + 4로 복구. fault 때는 갱신되지 않아 마지막 kernel `iret`(0x810) + 4 = 0x814가 R이 됨(`int-pc` = INT_ISS 때의 `PCS_DC` = 복구된 fetch PC). 예전 int_user의 같은 store 무한 반복도 같은 원인.
   - 1차 수정(22:05): commit 중인 명령의 PC(`pca_i`, ROB-PC D1)로 복구했지만 +4가 붙어 R = 명령 + 4.
   - 2차(22:08): 모든 E-clr이 +4 없이 `pca_i`로 가서 TRAP 완료(`interst` 등)가 자기 자신을 다시 실행, 프로그램 시작에서 무한 반복.
   - 3차(22:17): PCF = `Fl_ECLR` ∧ `CT_INT-_W`(And@280,1920) → `pca_i`, +4 없음. fault R은 맞음(23a, 23b PASS, 23c R 맞음). **그러나 syscall/trap도 ROB-INT에 기록돼 `CT_INT-_W`가 켜지므로 syscall R = syscall 자신이 되어 무한 재진입**(8a/8b/14/15a/19a/20/21b/22 FAIL, inttest PASS 33 FAIL 15). → PCF(+4 생략)는 fault(id 3, 4)일 때만, syscall/trap(id 1, 0)은 +4. → 사용자 수정(11-24) ✅
@@ -376,11 +378,17 @@ tools 세션이 추가한 테스트(`int_sysprev`, `int_sysirq`, `int_nest`, `in
 - **확인:** carry-loopshow zseed 1, 2 에뮬레이터와 같음(100줄, `ok`). runtests 18개 SAME, inttest PASS 58.
 - `program/test/carry.asm`은 루프 대신 풀어 쓴 출력을 그대로 씀. 재현 파일은 `program/test/carry-loopshow.asm`.
 
+## 61. `block.srl` 재시작 PC (12-13) ✅
+`block`의 md bit 0(serialize, `block.srl`)을 kernel 작업 사본에 새로 연결한 뒤 `program/test/serial.asm`으로 확인.
+- 1판: dispatch 때 block이 `INT_inst`와 `RES_inst`를 함께 세움(`byte-D3` bit0 → `bus16x2-demux@2400,-1320`). 이 조합은 자기 자신 포함 재시작(`eclr_sf`, PC 소스 PCF = `pca_i`)이라 block(0x34)에서 다시 fetch → 다시 serialize → 무한 반복(`clr_sel` = 4가 10 half마다).
+- 2판: `INT_inst`만(`bus16-demux`). self가 아닌 E-clr은 PC 소스 PCH = `HALT_PC` + 4인데, `HALT_PC`(`Register@1580,4240`)는 `CT_TRAP-_LD`일 때만 `pc_read`를 받으므로 block 뒤에는 0 → PC 0x4에서 프로그램이 다시 시작. 테스트 사본에서 serialize block dispatch 때도 `HALT_PC`를 싣게 하면 통과.
+- 수정: `HALT_PC`를 없애고 E-clr 재시작 PC를 `pca_i` + 4(commit 중인 명령의 다음)로. → serial a~f zseed 1~3 SAME, runtests SAME 18, inttest PASS 64 ✅
+
 ## 기존 알려진 문제: `halt`가 분기보다 먼저 실행 (10-17) ✅ 재현 안 됨 (11-07)
 - **예전 증상:** not-taken으로 예측된 분기 바로 뒤 `halt`가 분기보다 먼저 실행돼 CPU가 멈춤. 그래서 프로그램을 `jmp.one pc.32B, 0`으로 끝냈음.
 - **테스트 `program/test/haltbr.asm` H1~H10:** 처음 실행이라 not-taken으로 예측되고(JPU_pred=3) 실제로는 taken인 분기 바로 뒤 halt. 분기 앞에 상수 cmp, 24단 addi chain, load, pointer chase, self flush되는 load, load한 카운터 루프, 늦은 taken 분기, load한 레지스터로 jmp.one, load 8개 진행 중, 먼 target. 10개 × zseed 1~3 모두 에뮬레이터와 같음. halt를 넣은 fill, picalc도 같음.
 - **이유 (dump H2/H4/H6):** wrong-path halt는 분기보다 먼저 issue되지만(H4: halt 0x30이 1024에 `CT_ISS_HALT`, 분기는 1074에 풀림) CPU는 멈추지 않음. halt가 commit 때 효과를 내는 구조라서(11-05 "trap/halt 뒤 명령 flush") issue 순서가 문제 되지 않음.
-- **남은 관찰:** flush 뒤에도 `hlt`=1, `HALT_PC`가 옛 halt 주소로 남음. 지금은 영향 없지만 인터럽트/`INT_HALT`에서 쓰면 확인 필요.
+- **남은 관찰:** flush 뒤에도 `hlt`=1로 남음. 지금은 영향 없지만 인터럽트/`INT_HALT`에서 쓰면 확인 필요. (`HALT_PC`는 12-13에 없어짐, 61번)
 
 ---
 

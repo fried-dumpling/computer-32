@@ -209,7 +209,7 @@ CPU 쪽:
 #### 회로 에러 (`document/errors.md`, 2026-11-29)
 - [ ] 11번 후속(선택): self flush된 옛 load id가 commit됨(값은 regFile에 안 써서 안 보임). 옛 id commit과 다시 fetch된 load 사이 인터럽트, IO 주소 load(두 번 읽힘)는 확인 안 함
 - [ ] 18번 후속: issue가 밀린 `ld.stack` base, stack 외 SC 레지스터 확인
-- [ ] halt 후속: flush 뒤에도 `hlt`/`HALT_PC`가 옛 값으로 남음 — 인터럽트/`INT_HALT`에서 쓰면 확인
+- [ ] halt 후속: flush 뒤에도 `hlt`가 옛 값으로 남음 — 인터럽트/`INT_HALT`에서 쓰면 확인 (`HALT_PC`는 12-13에 없어짐)
 - [ ] 16번: `res-station.dig`(non-debug, cpu-32.dig가 씀) `inst-wfile` 핀 연결이 밀림 — `res-station-debug.dig`에 손으로 맞춤(`sync-nondebug.sh`는 11-19 삭제)
 - [ ] 14번 후속: store 응답을 끈 상태. 다시 켜려면 load-buffer 응답 조건에 `D_LD` AND 또는 mid 레지스터 앞 mux, 그 뒤 `ldstmix` 재확인
 - [x] load-buffer forward가 폭을 보지 않음(`knownbug` k1~k3, `errors.md` 17번): store mask ⊇ load mask일 때만 forward, 아니면 replay (11-27, 55번)
