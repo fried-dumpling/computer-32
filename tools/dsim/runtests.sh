@@ -49,6 +49,7 @@ T=(
 "stackmov|stackmov|1|||"     # mov/set/ld/addi to stack next to push/pop/call (errors.md 59 kind)
 "rotate|rotate|1|||"
 "carry|carry|1|||"
+"serial|serial|1|||"       # block.srl: self-modifying code after a serialize block
 )
 
 # asm main.asm out.bin [lib.asm...] : main object first. *_nh: halt -> jmp.one pc.32B, 0
@@ -83,6 +84,7 @@ if [ $BUILD = 1 ]; then
   asm "$P/test/memory/stackmov.asm" stackmov.bin
   asm "$P/test/rotate.asm" rotate.bin
   asm "$P/test/carry.asm" carry.bin
+  asm "$P/test/serial.asm" serial.bin
   asm "$P/calc/calc.asm" calc.bin "$P/floatingpoint/float.asm" "$P/io/io.asm"
   asm "$P/calc/calc.asm" calc_nh.bin "$P/floatingpoint/float.asm" "$P/io/io.asm"
   asm "$P/picalc/pi.asm" pi_nh.bin "$P/io/io.asm"
