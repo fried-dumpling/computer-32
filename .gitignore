@@ -3,6 +3,7 @@ tools/build/
 **/.claude/settings.local.json
 __pycache__/
 *.o
+*.out
 program/build/
 tools/hexdump/*.exe
 ~$*
