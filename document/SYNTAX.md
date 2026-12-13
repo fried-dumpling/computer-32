@@ -191,7 +191,7 @@ msg: 8, "Hi\n\0"            ; 48 69 0A 00 00 00 00 00
 ### 라벨이 들어간 식
 
 - 라벨이 들어간 식도 연산자 제한이 없습니다(`label * 2`, `a ? b : c` 등). 어셈블 시점에 값을 정할 수 없으면 식 전체가 오브젝트에 저장되고, 링커가 최종 주소로 계산해 채웁니다.
-- 명령어의 즉시값 필드는 16비트(`imm16`) 또는 8비트(`imm8`)입니다. 넘치는 상위 비트는 잘립니다.
+- 명령어의 즉시값 필드는 16비트(`imm16`) 또는 8비트(`imm8`)입니다. 넘치는 상위 비트는 잘립니다(`block`의 md만 예외: 범위 오류).
 
 ## 6. 레지스터
 
@@ -246,7 +246,7 @@ msg: 8, "Hi\n\0"            ; 48 69 0A 00 00 00 00 00
 | `test` `testi` | 18 19 | RR RI |
 | `set` `sets` | 1A 1B | RI |
 | `mov` | 1C | RR |
-| `block` | 1D | N |
+| `block` | 1D | N, md (아래 시스템 명령어) |
 | `pop` `push` | 1E 1F | R |
 | `ld.<base>` | 20 + base_id | 메모리 |
 | `st.<base>` | 40 + base_id | 메모리 |
@@ -277,6 +277,7 @@ msg: 8, "Hi\n\0"            ; 48 69 0A 00 00 00 00 00
 | `getabs` | `getabs R1, R2` | `7D R1 R2 00` |
 | `flush` / `inval` | `flush R, I8, <cache>` | `7E R m id`. ISA의 `cache` 명령 하나이고, `flush`는 id에 md 비트(0x80)를 켜고 `inval`은 끕니다. m은 부호 있는 8비트(-128~127, 하위 8비트로 인코딩) |
 | `atom` | `atom I8` | `7F 00 00 len`: 뒤따르는 len개 명령어를 원자적으로 실행 |
+| `block` | `block` / `block <md>` / `block serialize` | `1D 00 00 md`: md bit 0 = serialize(앞 명령어가 다 끝난 뒤 다음 명령어부터 fetch를 다시 시작). 나머지 비트는 아직 쓰지 않음. 피연산자가 없으면 md = 0 |
 
 `ldexp`/`stexp`의 `<ex>`와 `flush`/`inval`의 `<cache>` 값:
 
@@ -293,6 +294,12 @@ ex-6 – ex-11(값 6~11)는 예약이라 이름이 없습니다. 2026-11-16 시�
 
 `<cache>`는 `|`로 여러 개를 합칠 수 있습니다: `inval R, 0, L1I | L1D`(id 0x03). 각 이름은 한 번에 하나씩만 쓰는 비트이고, 같은 이름을 두 번 써도 오류는 아닙니다.
 
+`block`의 md:
+- `block` = `1D 00 00 00`(기존 그대로), `block serialize` = `block 1` = `1D 00 00 01`.
+- `<md>`는 **숫자 리터럴 하나 또는 괄호로 묶은 식**입니다: `block 1`, `block 0x81`, `block (MD | 2)`. 괄호로 묶은 `#define` 값(`#define MD (1)`)은 그대로 `block MD`로 씁니다. 식이 이름으로 시작하면(`block x`, `block x + 1`; x가 라벨·`equ`·extern 이름) `unexpected token` 오류이니 `block (x)`처럼 괄호로 묶습니다. `block` 다음 줄의 라벨(`lab:`)을 md 식으로 읽지 않게 하기 위한 제한입니다.
+- 상수 md가 0~255 밖이면 `block md out of range (0..255)` 오류입니다(다른 `imm8`과 달리 잘라내지 않음). extern 심볼은 링크할 때 8비트 필드로 패치합니다.
+- `serialize`는 `block` 뒤에만 옵니다(`pctl serialize`, `block enable`은 오류).
+
 `<int>`는 `<md> | <id>`입니다. byte 3에 md가 bit 7, id가 bit 5–0으로 들어가고, bit 6은 0입니다.
 - md는 `vec`(0) 또는 `pri`(0x80)이며 반드시 먼저 씁니다.
 - id는 식이며 하위 6비트(0~63)만 씁니다. 큰 값을 넣어도 md 비트는 바뀌지 않습니다. extern 심볼이면 링크할 때 6비트 필드로 패치합니다.
@@ -306,7 +313,7 @@ ex-6 – ex-11(값 6~11)는 예약이라 이름이 없습니다. 2026-11-16 시�
 
 ### 예약어
 
-명령어 이름, 레지스터 이름, 모드, 플래그, `<ex>`/`<cache>` 이름, `vec`/`pri`, `enable`/`disable`, `global`/`extern`/`equ`/`section`/`nonalign`은 라벨이나 `#define` 이름으로 쓸 수 없습니다. 예: `test:`, `pos equ 1`, `ALL:`, `vec:`.
+명령어 이름, 레지스터 이름, 모드, 플래그, `<ex>`/`<cache>` 이름, `vec`/`pri`, `enable`/`disable`/`serialize`, `global`/`extern`/`equ`/`section`/`nonalign`은 라벨이나 `#define` 이름으로 쓸 수 없습니다. 예: `test:`, `pos equ 1`, `ALL:`, `vec:`.
 
 ## 8. 전처리기
 

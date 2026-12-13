@@ -298,7 +298,7 @@ class CPU:
                 self.r[rid] = (self.r[rid] & ~(mask << shift) & M32) | ((imm & mask) << shift)
         elif op == 0x1C:
             self.wr(a, self.rd(b))
-        elif op in (0x1D, 0x72):               # block, nop
+        elif op in (0x1D, 0x72):               # block (any md: serialize has nothing to wait for here), nop
             pass
         elif op == 0x1E:
             self.wr(a, self.pop())
