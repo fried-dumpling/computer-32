@@ -6,7 +6,7 @@
 ; key/term  0x04000000 ~ 0x04000003 (Data, Valid, Pop, Term)
 ; display   0x08000000 ~ 0x0801FFFF (160 x 80)
 ; rom       0xFC000000 ~ 0xFC3FFFFF (read only)
-; boot      0xFFFFFF00 ~ 0xFFFFFFFF (inst only / word align)
+; boot      0xFFFFFF00 ~ 0xFFFFFFFF (inst only)
 ; ========================================
 
 #define ROM 0xFC000000
@@ -30,13 +30,19 @@
 #end
 
 .text
+_start:
     LSET(gen[23], ROM)
     LSET(gen[24], RAM)
+    
+    ; gen[1]: ROM pointer
+    ; gen[2]: RAM pointer
+    ; gen[3]: end pointer
+    ; gen[4]: start addr
 
     mov gen[1].32B, gen[23].32B
     mov gen[2].32B, gen[24].32B
 
-    ; ram start
+    ; start addr
     ld.gen[1] gen[4].32B, 0
     addi gen[1].32B, 4
     add gen[4].32B, gen[24].32B
@@ -58,8 +64,8 @@ move_loop:
 
     cmp gen[1].32B, gen[3].32B
     RCJMP(neg, move_loop)
-move_end:
 
+move_end:
     ; main program entry
     block
     jmp.one gen[4].32B, 0

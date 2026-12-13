@@ -1,6 +1,10 @@
 #ifndef DPICP_ASSEMBLER
 #define DPICP_ASSEMBLER
 
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+
 #include <iostream>
 #include <fstream>
 
@@ -25,6 +29,7 @@ namespace assembler {
 	// byte order of the emitted code/data (dasm -big / -little, default little); also recorded
 	// in the object file so the linker patches relocations in the same order
 	bool bigEndian = false;
+	bool wordAlign = true;
 
 	namespace lexer {
 		using u64 = unsigned __int64;
@@ -61,6 +66,7 @@ namespace assembler {
 
 			cpuid, istack, intlevel, inttmplv, pagebase, plimit,
 			enable, disable,
+			srl,
 			L1D, L1I, TLB, L2, ALL,
 			vec, pri,
 
@@ -78,10 +84,12 @@ namespace assembler {
 			_extern,
 			equ,
 			section,
+			nonalign,
 
 			include,
 			ifndef,
 			ifdef,
+			_else,
 
 			define,
 			macro,
@@ -195,6 +203,7 @@ namespace assembler {
 				{ "pagelimit", TokenType::plimit },
 				{ "enable", TokenType::enable },
 				{ "disable", TokenType::disable },
+				{ "srl", TokenType::srl },
 				{ "L1D", TokenType::L1D },
 				{ "L1I", TokenType::L1I },
 				{ "TLB", TokenType::TLB },
@@ -236,10 +245,12 @@ namespace assembler {
 				{ "extern", TokenType::_extern },
 				{ "equ", TokenType::equ },
 				{ "section", TokenType::section },
+				{ "nonalign", TokenType::nonalign },
 
 				{ "#include<[^>\t\n]*>", TokenType::include },
 				{ "#ifndef", TokenType::ifndef },
 				{ "#ifdef", TokenType::ifdef },
+				{ "#else", TokenType::_else },
 
 				{ "#define", TokenType::define },
 				{ "#macro", TokenType::macro },
@@ -369,6 +380,7 @@ namespace assembler {
 			{ TokenType::plimit, "plimit" },
 			{ TokenType::enable, "enable" },
 			{ TokenType::disable, "disable" },
+			{ TokenType::srl, "srl" },
 			{ TokenType::L1D, "L1D" },
 			{ TokenType::L1I, "L1I" },
 			{ TokenType::TLB, "TLB" },
@@ -410,10 +422,12 @@ namespace assembler {
 			{ TokenType::_extern, "extern" },
 			{ TokenType::equ, "equ" },
 			{ TokenType::section, "section" },
+			{ TokenType::nonalign, "nonalign" },
 
 			{ TokenType::include, "include" },
 			{ TokenType::ifndef, "ifndef" },
 			{ TokenType::ifdef, "ifdef" },
+			{ TokenType::_else, "else" },
 
 			{ TokenType::define, "define" },
 			{ TokenType::macro, "macro" },
@@ -594,7 +608,9 @@ namespace assembler {
 				UNTERMINATED_IF,         // #ifdef/#ifndef block still open at the end of the input
 				UNTERMINATED_DIRECTIVE,  // #define/#macro/macro call still incomplete at the end of the input
 				MACRO_ARG_COUNT_MISMATCH, // macro called with a different number of arguments than #macro declared
-				EXPECTED_MACRO_CALL      // macro that takes arguments used without NAME(...)
+				EXPECTED_MACRO_CALL,     // macro that takes arguments used without NAME(...)
+				UNEXPECTED_ELSE,         // #else with no open #ifdef/#ifndef
+				DUPLICATE_ELSE           // second #else in the same #ifdef/#ifndef block
 			};
 
 			inline const char* preprocessErrorName(int code) {
@@ -612,6 +628,8 @@ namespace assembler {
 				case PreprocessError::UNTERMINATED_DIRECTIVE: return "unterminated directive";
 				case PreprocessError::MACRO_ARG_COUNT_MISMATCH: return "wrong number of macro arguments";
 				case PreprocessError::EXPECTED_MACRO_CALL: return "expected ( after macro name";
+				case PreprocessError::UNEXPECTED_ELSE: return "#else without matching #ifdef/#ifndef";
+				case PreprocessError::DUPLICATE_ELSE: return "duplicate #else";
 				}
 				return "unknown error";
 			}
@@ -628,6 +646,8 @@ namespace assembler {
 
 				// opening #ifdef/#ifndef tokens of the blocks currently open (kept for error location)
 				std::vector<Token> ifOpen;
+				// whether each open block (parallel to ifOpen) has passed its #else
+				std::vector<bool> ifElse;
 				// directives opened inside a block being removed, so their #end isn't taken as the block's
 				int removeDepth = 0;
 
@@ -786,8 +806,18 @@ namespace assembler {
 							data->removeDepth--;
 						else {
 							data->ifOpen.pop_back();
+							data->ifElse.pop_back();
 							data->state = State::normal;
 						}
+						break;
+					// #else of the block being removed: keep the part after it
+					case TokenType::_else:
+						if (data->removeDepth)
+							break;
+						if (data->ifElse.back())
+							return (int)PreprocessError::DUPLICATE_ELSE;
+						data->ifElse.back() = true;
+						data->state = State::normal;
 						break;
 					default:
 						break;
@@ -864,6 +894,7 @@ namespace assembler {
 					case TokenType::ifdef:
 						data->invert = (it->type == TokenType::ifndef);
 						data->ifOpen.push_back(*it);
+						data->ifElse.push_back(false);
 						data->state = State::readIf;
 						it = tokens.erase(it);
 						break;
@@ -874,6 +905,19 @@ namespace assembler {
 						if (data->ifOpen.empty())
 							return (int)PreprocessError::UNEXPECTED_END;
 						data->ifOpen.pop_back();
+						data->ifElse.pop_back();
+						it = tokens.erase(it);
+						break;
+
+					// #else of a block whose condition was true: remove up to its #end
+					case TokenType::_else:
+						if (data->ifOpen.empty())
+							return (int)PreprocessError::UNEXPECTED_ELSE;
+						if (data->ifElse.back())
+							return (int)PreprocessError::DUPLICATE_ELSE;
+						data->ifElse.back() = true;
+						data->state = State::remove;
+						data->removeDepth = 0;
 						it = tokens.erase(it);
 						break;
 
@@ -1151,6 +1195,7 @@ namespace assembler {
 			flagid,
 
 			ctlid,
+			blockmd,
 			cacheid,
 			intid,
 
@@ -1280,6 +1325,7 @@ namespace assembler {
 			{ NonterminalType::flagid, "flagid" },
 
 			{ NonterminalType::ctlid, "ctlid" },
+			{ NonterminalType::blockmd, "blockmd" },
 			{ NonterminalType::cacheid, "cacheid" },
 			{ NonterminalType::intid, "intid" },
 
@@ -1469,7 +1515,9 @@ namespace assembler {
 			{ { NT::intruction, AT::instruction_RI, -1 }, { { TT::sets, true, false }, { NT::reg, true, false }, { TT::comma, false, false }, {NT::immidate16, true, false } } },
 			{ { NT::intruction, AT::instruction_RR, -1 }, { { TT::mov, true, false }, { NT::reg, true, false }, { TT::comma, false, false }, {NT::reg, true, false } } },
 
+			// block, block.srl: md in byte 3 (bit 0 = serialize); block.<md keyword> like jmp.<flag>
 			{ { NT::intruction, AT::instruction_N, -1 }, { { TT::block, true, false } } },
+			{ { NT::intruction, AT::instruction_CTL, -1 }, { { TT::block, true, false }, { TT::dot, false, false }, { NT::blockmd, true, false } } },
 
 			{ { NT::intruction, AT::instruction_R, -1 }, { { TT::push, true, false }, {NT::reg, true, false } } },
 			{ { NT::intruction, AT::instruction_R, -1 }, { { TT::pop, true, false }, {NT::reg, true, false } } },
@@ -1513,6 +1561,8 @@ namespace assembler {
 
 			{ { NT::ctlid, AT::ctlid, -1 }, { { TT::enable, true, false } } },
 			{ { NT::ctlid, AT::ctlid, -1 }, { { TT::disable, true, false } } },
+			// block md keywords share ctlid's evaluation (ctlBase) but only block accepts them
+			{ { NT::blockmd, AT::ctlid, -1 }, { { TT::srl, true, false } } },
 
 			{ { NT::cacheid, AT::cacheid, -1 }, { { TT::ALL, true, false } } },
 			{ { NT::cacheid, AT::cacheid, -1 }, { { TT::L2, true, false } } },
@@ -1584,6 +1634,10 @@ namespace assembler {
 			{ { NT::allocate_list, AT::allocate_list, -1 }, { { NT::expression, true, false }, { TT::openparen, false, false }, { NT::expression, true, false }, { TT::closeparen, false, false }, { TT::comma, false, false }, { NT::list, true, false } } },
 			{ { NT::allocate_string, AT::allocate_string, -1 }, { { NT::expression, true, false }, { TT::comma, false, false }, { TT::string, true, false } } },
 			{ { NT::allocate_zero, AT::allocate_zero, -1 }, { { NT::expression, true, false } } },
+			// nonalign <allocate>: same node, its text is "nonalign" (from the token), so calculateAddr skips the word align
+			{ { NT::allocate, AT::allocate, 0 }, { { TT::nonalign, false, false }, { NT::expression, true, false }, { TT::comma, false, false },  { NT::expression, true, false } } },
+			{ { NT::allocate_list, AT::allocate_list, 0 }, { { TT::nonalign, false, false }, { NT::expression, true, false }, { TT::openparen, false, false }, { NT::expression, true, false }, { TT::closeparen, false, false }, { TT::comma, false, false }, { NT::list, true, false } } },
+			{ { NT::allocate_zero, AT::allocate_zero, 0 }, { { TT::nonalign, false, false }, { NT::expression, true, false } } },
 
 			{ { NT::index, AT::index, -1 }, { { TT::openbrack, false, false }, { NT::expression, true, false }, { TT::closebrack, false, false } } },
 
@@ -1707,6 +1761,7 @@ namespace assembler {
 				std::string name;
 				std::vector<u8> data;
 				std::unordered_multimap<u32, ReplaceData> operationMap;
+				int alignment;
 			} Section;
 			
 			typedef struct _OperationToken {
@@ -1774,7 +1829,8 @@ namespace assembler {
 				INVALID_SIZE,        // negative total size, or list element size <= 0 / not dividing the total
 				INITIALIZER_TOO_LONG, // list has more elements / string more bytes than the total size holds
 				GLOBAL_SECTION_UNDEFINED,  // `global section name` but no section of that name in this file
-				REGISTER_OUT_OF_RANGE     // gen[n]/reg[n] with a constant n above 24 (would alias the special registers)
+				REGISTER_OUT_OF_RANGE,    // gen[n]/reg[n] with a constant n above 24 (would alias the special registers)
+				ALIGN_DEPENDENCY          // an aligned allocate's size uses a label that is placed after its own padding
 			};
 
 			inline const char* evaluateErrorName(int code) {
@@ -1789,6 +1845,7 @@ namespace assembler {
 				case EvaluateError::INITIALIZER_TOO_LONG: return "initializer too long";
 				case EvaluateError::GLOBAL_SECTION_UNDEFINED: return "global section is not defined in this file";
 				case EvaluateError::REGISTER_OUT_OF_RANGE: return "register index out of range (0..24)";
+				case EvaluateError::ALIGN_DEPENDENCY: return "size depends on a label placed after its own alignment (use nonalign)";
 				}
 				return "unknown error";
 			}
@@ -1848,6 +1905,13 @@ namespace assembler {
 				std::unordered_map<AST*, ExprData> expressionValue;
 				std::unordered_map<AST*, InstValue> instructionValue;
 				std::unordered_map<AST*, DataValue> dataValue;
+
+				std::unordered_map<AST*, u32> dataOffset;
+				std::vector<AST*> curDependency;
+				std::unordered_multimap<AST*, AST*> dependencyMap;
+				std::unordered_map<AST*, std::pair<std::string, ExprData>> dependentAddr;
+				// MAP: map for searching what depend on current allocation
+				// ADDR: map for searching incomplete data of dependent label/addr & it's name
 
 				std::vector<AST*> sectioningArr;
 				std::unordered_map<AST*, size_t> sectionIdMap;
@@ -2140,7 +2204,8 @@ namespace assembler {
 
 			std::map<TokenType, u32> ctlBase = {
 				{ TokenType::disable, 0 },
-				{ TokenType::enable, 1 }
+				{ TokenType::enable, 1 },
+				{ TokenType::srl, 1 }	// block md bit 0 (serialize)
 			};
 
 			std::map<TokenType, u32> cacheBase = {
@@ -2170,18 +2235,40 @@ namespace assembler {
 					case (u64)ASTNodeType::data_section + (u64)TokenType::__end: type = SectionType::DATA; goto process_section;
 					case (u64)ASTNodeType::bss_section + (u64)TokenType::__end: type = SectionType::BSS; goto process_section;
 					case (u64)ASTNodeType::outer_section + (u64)TokenType::__end: type = SectionType::OUTER; goto process_section;
-						process_section: {
-							size_t index = data->sections.size();
-							for (auto it = data->sectioningArr.cbegin(); it != data->sectioningArr.cend(); ++it)
-								data->sectionIdMap.insert({*it, index});
+					process_section: {
+						// a label at the end of a section belongs to it, not to the next section's first allocate
+						data->curDependency.clear();
 
-							Section nSection;
-							nSection.type = type;
-							nSection.name = (!cur->child.empty() && cur->child[0]->type == (u64)TokenType::identifier) ? cur->child[0]->text : "";
-							data->sections.push_back(nSection);
-							data->sectionByte.push_back(0);
-							break;
+						size_t index = data->sections.size();
+						for (auto it = data->sectioningArr.cbegin(); it != data->sectioningArr.cend(); ++it)
+							data->sectionIdMap.insert({*it, index});
+
+						Section nSection;
+						nSection.type = type;
+						nSection.name = (!cur->child.empty() && cur->child[0]->type == (u64)TokenType::identifier) ? cur->child[0]->text : "";
+						nSection.alignment = (type == SectionType::TEXT && wordAlign) ? 4 : 0;
+						data->sections.push_back(nSection);
+						data->sectionByte.push_back(0);
+						break;
+					}
+					
+					// a label waits for the next aligned allocate (placed after its padding). $ does not:
+					// it is part of the expression that uses it, so it is the address before the padding
+					case (u64)ASTNodeType::label + (u64)TokenType::__end:
+						if (wordAlign)
+							data->curDependency.push_back(cur);
+
+					case (u64)TokenType::curline:
+						goto add_section;
+
+					case (u64)ASTNodeType::allocate + (u64)TokenType::__end:
+					case (u64)ASTNodeType::allocate_list + (u64)TokenType::__end:
+					case (u64)ASTNodeType::allocate_zero + (u64)TokenType::__end:
+						for (auto it = data->curDependency.cbegin(); it != data->curDependency.cend(); ++it) {
+							data->dependencyMap.insert({cur, *it});
+							data->dependentAddr.insert({*it, {"", {}}});
 						}
+					case (u64)ASTNodeType::allocate_string + (u64)TokenType::__end:
 
 					case (u64)ASTNodeType::instruction_N + (u64)TokenType::__end:
 					case (u64)ASTNodeType::instruction_R + (u64)TokenType::__end:
@@ -2195,12 +2282,9 @@ namespace assembler {
 					case (u64)ASTNodeType::instruction_RXR + (u64)TokenType::__end:
 					case (u64)ASTNodeType::instruction_CTL + (u64)TokenType::__end:
 					case (u64)ASTNodeType::instruction_CACHE + (u64)TokenType::__end:
-					case (u64)ASTNodeType::label + (u64)TokenType::__end:
-					case (u64)ASTNodeType::allocate + (u64)TokenType::__end:
-					case (u64)ASTNodeType::allocate_list + (u64)TokenType::__end:
-					case (u64)ASTNodeType::allocate_string + (u64)TokenType::__end:
-					case (u64)ASTNodeType::allocate_zero + (u64)TokenType::__end:
-					case (u64)TokenType::curline:
+						data->curDependency.clear();
+					
+					add_section:
 						data->sectioningArr.push_back(cur);
 						break;
 				}
@@ -2415,6 +2499,64 @@ namespace assembler {
 				return (int)EvaluateError::SUCCESS;
 			}
 
+			u32 alignAddr (u32& totalByte, s32& size, int& alignment) {
+				u32 tmp = totalByte;
+				switch (size) {
+				case 1:
+					alignment = 1;
+					break;
+				case 2:
+					alignment = 2;
+					totalByte = (totalByte+1)&0xFFFFFFFE;
+					break;
+				default:
+					alignment = 4;
+					totalByte = (totalByte+3)&0xFFFFFFFC;
+					break;
+				}
+				return totalByte-tmp;
+			}
+
+			// labels right before the allocate `cur` get its address after the padding (sectionByte
+			// is already aligned when this runs). A size that uses one of them is not computable
+			// here: missingSize reports it.
+			void resolveDependent(AST* cur, EvalData* data, size_t section_id) {
+				auto range = data->dependencyMap.equal_range(cur);
+				for (auto it = range.first; it != range.second; ++it) {
+					auto si = data->dependentAddr.find(it->second);
+					if (si == data->dependentAddr.end())
+						continue;
+					ExprData nData = si->second.second;
+					nData.value = data->sectionByte[section_id];
+					data->idenifierValue[si->second.first] = nData;
+				}
+			}
+
+			// does the expression `expr` use a label that waits for the allocate `cur`?
+			bool usesDependent(AST* expr, AST* cur, EvalData* data) {
+				if (expr->type == (u64)TokenType::identifier) {
+					auto range = data->dependencyMap.equal_range(cur);
+					for (auto it = range.first; it != range.second; ++it) {
+						auto si = data->dependentAddr.find(it->second);
+						if (si != data->dependentAddr.end() && si->second.first == expr->text)
+							return true;
+					}
+				}
+				for (auto it = expr->child.cbegin(); it != expr->child.cend(); ++it)
+					if (usesDependent(*it, cur, data))
+						return true;
+				return false;
+			}
+
+			// error for an allocate whose size has no value: the alignment cycle, or a plain missing name
+			int missingSize(AST* cur, EvalData* data) {
+				size_t sizes = (cur->type == (u64)ASTNodeType::allocate_list + (u64)TokenType::__end) ? 2 : 1;
+				for (size_t i = 0; i < sizes && i < cur->child.size(); i++)
+					if (usesDependent(cur->child[i], cur, data))
+						return (int)EvaluateError::ALIGN_DEPENDENCY;
+				return (int)EvaluateError::MISSING_EXPRESSION;
+			}
+
 			int calculateAddr(AST* cur, void* vpData) {
 				EvalData* data = (EvalData*)vpData;
 
@@ -2459,7 +2601,11 @@ namespace assembler {
 					nData.coeff[section_id] = 1;
 					nData.operations.push_back({ OperationType::IDENTIFIER, cur->text });
 
-					data->idenifierValue[cur->text] = nData;
+					auto find = data->dependentAddr.find(cur);
+					if (find == data->dependentAddr.end())
+						data->idenifierValue[cur->text] = nData;
+					else
+						find->second = {cur->text, nData};
 					break;
 				}
 
@@ -2477,7 +2623,7 @@ namespace assembler {
 					nData.value = data->sectionByte[section_id];
 					nData.coeff[section_id] = 1;
 					nData.operations.push_back({ OperationType::IDENTIFIER, name });
-
+					
 					data->idenifierValue[name] = nData;
 					data->expressionValue[cur] = nData;
 					break;
@@ -2497,11 +2643,22 @@ namespace assembler {
 
 					auto find = data->expressionValue.find(cur->child[0]);
 					if (find == data->expressionValue.end())
-						return (int)EvaluateError::MISSING_EXPRESSION;
+						return missingSize(cur, data);
 					if (find->second.type != ExprType::CONSTANT)
 						return (int)EvaluateError::NOT_CONSTANT;
 
-					data->sectionByte[section_id] += find->second.value;
+					s32 size = find->second.value;
+					if (wordAlign && cur->text != "nonalign") {
+						int alignment = 0;
+						u32 offset = alignAddr(data->sectionByte[section_id], size, alignment);
+						if (offset)
+							data->dataOffset.insert({cur, offset});
+						data->sections[section_id].alignment = std::max(data->sections[section_id].alignment, alignment);
+					}
+					
+					resolveDependent(cur, data, section_id);
+
+					data->sectionByte[section_id] += size;
 					break;
 				}
 
@@ -2512,7 +2669,7 @@ namespace assembler {
 					auto total = data->expressionValue.find(cur->child[0]);
 					auto element = data->expressionValue.find(cur->child[1]);
 					if (total == data->expressionValue.end() || element == data->expressionValue.end())
-						return (int)EvaluateError::MISSING_EXPRESSION;
+						return missingSize(cur, data);
 					if (total->second.type != ExprType::CONSTANT || element->second.type != ExprType::CONSTANT)
 						return (int)EvaluateError::NOT_CONSTANT;
 
@@ -2522,7 +2679,19 @@ namespace assembler {
 					if ((s32)cur->child[2]->child.size() > t / e)
 						return (int)EvaluateError::INITIALIZER_TOO_LONG;
 
-					data->sectionByte[section_id] += t;
+					s32 size = t;
+					if (wordAlign && cur->text != "nonalign") {
+						int alignment = 0;
+						u32 offset = alignAddr(data->sectionByte[section_id], size, alignment);
+						if (offset)
+							data->dataOffset.insert({cur, offset});
+
+						data->sections[section_id].alignment = std::max(data->sections[section_id].alignment, alignment);
+					}
+					
+					resolveDependent(cur, data, section_id);
+
+					data->sectionByte[section_id] += size;
 					break;
 				}
 
@@ -2551,11 +2720,23 @@ namespace assembler {
 
 					auto find = data->expressionValue.find(cur->child[0]);
 					if (find == data->expressionValue.end())
-						return (int)EvaluateError::MISSING_EXPRESSION;
+						return missingSize(cur, data);
 					if (find->second.type != ExprType::CONSTANT)
 						return (int)EvaluateError::NOT_CONSTANT;
 
-					data->sectionByte[section_id] += find->second.value;
+					s32 size = find->second.value;
+					if (wordAlign && cur->text != "nonalign") {
+						int alignment = 0;
+						u32 offset = alignAddr(data->sectionByte[section_id], size, alignment);
+						if (offset)
+							data->dataOffset.insert({cur, offset});
+
+						data->sections[section_id].alignment = std::max(data->sections[section_id].alignment, alignment);
+					}
+
+					resolveDependent(cur, data, section_id);
+
+					data->sectionByte[section_id] += size;
 					break;
 				}
 				}
@@ -2646,6 +2827,8 @@ namespace assembler {
 				}
 
 				case (u64)ASTNodeType::allocate + (u64)TokenType::__end: {
+					pushByteN(data->sections[sectionId].data, 0, data->dataOffset[cur]);
+
 					if (data->expressionValue.find(cur->child[1]) == data->expressionValue.end())
 						return (int)EvaluateError::MISSING_EXPRESSION;
 
@@ -2674,6 +2857,8 @@ namespace assembler {
 				// each element is laid out like a single allocate of the element size; elements
 				// past the end of the list are zero. calculateAddr already checked the sizes.
 				case (u64)ASTNodeType::allocate_list + (u64)TokenType::__end: {
+					pushByteN(data->sections[sectionId].data, 0, data->dataOffset[cur]);
+
 					u32 total = (u32)data->expressionValue[cur->child[0]].value;
 					u32 element = (u32)data->expressionValue[cur->child[1]].value;
 					const std::vector<AST*>& elements = cur->child[2]->child;
@@ -3044,6 +3229,7 @@ namespace assembler {
 				nSec.type = (u32)it->type;
 				nSec.start = base;
 				nSec.end = base + (u32)it->data.size();
+				nSec.alignment = it->alignment;
 				// label offsets are counted in sectionByte, which also covers .bss reservations
 				// that put no bytes in data
 				nSec.size = data.sectionByte[(size_t)(it - data.sections.cbegin())];
@@ -3059,7 +3245,7 @@ namespace assembler {
 		}
 	}
 
-	const unsigned long long version = 417;
+	const unsigned long long version = 422;
 
 	namespace cache {
 		using u64 = unsigned __int64;

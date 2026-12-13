@@ -1,11 +1,16 @@
 #ifndef DPICP_LINKER
 #define DPICP_LINKER
 
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+
 #include <iostream>
 #include <fstream>
 
 #include <string>
 #include <vector>
+#include <algorithm>
 #include <array>
 #include <stack>
 #include <queue>
@@ -29,9 +34,9 @@ namespace linker {
     // (text, or data when there is no text) starts here and every label is resolved against it.
     // The binary itself still starts with that first byte -- nothing is padded in front.
     int origin = 0;
-    // formatted output (default; dlnk -raw turns it off): the binary starts with an 8-byte
-    // header {start address, program length}, each a 4-byte word in the output byte order.
-    // The length is the size of the program after the header; addresses are not shifted by it.
+    // formatted output (default; dlnk -raw turns it off): the binary is a format_data::Image,
+    // a header {start address, program length} + the program, in the output byte order
+    // (big also starts with a 0xFFFFFFFF marker word). Addresses are not shifted by the header.
     bool formatted = true;
     // label whose address goes into the header (dlnk -start <label>, default _start)
     std::string startLabel = "_start";
@@ -191,10 +196,18 @@ namespace linker {
                 Indexer ninIndex; //indexes for initialBin for lookup
                 std::unordered_map<u32, MapData> map;  // keyed by logical offset into `ninIndex` above (as if its ranges were concatenated)
                 u32 size;            // address space occupied (Format::Section::size summed); exceeds ninIndex.size() only for .bss, which has no bytes
+                u32 alignment;
 
                 u32 sectionOffset;   // this section's final absolute base once merged into text/data/bss (filled by mergeByType)
                 std::vector<u8> calcBin; // relocated bytes, filled by a later "apply relocations" pass -- not written here
             } SectionData;
+
+            // v rounded up to a multiple of `alignment` (0 and 1 = no alignment)
+            inline u32 alignUp(u32 v, u32 alignment) {
+                if (alignment <= 1)
+                    return v;
+                return (v + alignment - 1) / alignment * alignment;
+            }
 
             // A section is identified by (type, name), not name alone -- an unnamed "" .data and
             // an unnamed "" .text are different sections that just happen to share a name. Rather
@@ -245,6 +258,21 @@ namespace linker {
                 std::string errorMessage; // why the last pass failed (undefined/duplicate symbol), empty otherwise
 			} EvalData;
 
+            // grows `sd` to the next multiple of `alignment`. A section with bytes gets the padding
+            // as zero bytes too (appended to initialBin as a range of its own), so its logical byte
+            // offsets keep matching its address offsets; .bss only grows in size
+            inline void padSection(EvalData& data, SectionData& sd, u32 alignment) {
+                u32 padded = alignUp(sd.size, alignment);
+                if (padded == sd.size)
+                    return;
+                if (sd.type != SectionType::BSS) {
+                    u32 start = (u32)data.initialBin.size();
+                    data.initialBin.resize(start + (padded - sd.size), 0);
+                    sd.ninIndex.add(start, (u32)data.initialBin.size());
+                }
+                sd.size = padded;
+            }
+
             // Iterator naming, fixed by nesting depth, in every function below (and their
             // comments): it = depth 1, si = depth 2, ti = depth 3, qi = depth 4, pi = depth 5,
             // hi = depth 6 ... regardless of which container is being walked or what it's called
@@ -288,7 +316,11 @@ namespace linker {
                         else
                             idx = slotIt->second;
 
+                        // a later block of the same section starts on its own alignment
                         SectionData& sd = file.sections[idx];
+                        u32 alignment = si->alignment;
+                        padSection(data, sd, alignment);
+                        sd.alignment = std::max(sd.alignment, alignment);
                         localBase.push_back(sd.size);
                         sd.size += si->size;
 
@@ -376,7 +408,10 @@ namespace linker {
                         else
                             idx = slotIt->second;
 
+                        // each file's part starts on that part's alignment
                         SectionData& merged = data.sections[idx];
+                        padSection(data, merged, si->alignment);
+                        merged.alignment = std::max(merged.alignment, si->alignment);
                         si->sectionOffset = merged.size; // offset within the cross-file blob, for now
                         merged.size += si->size;
                         // ti: each (possibly non-contiguous) range making up this file's section --
@@ -399,18 +434,28 @@ namespace linker {
                 // address space taken by each group so far; bytes (textBin/...) and size only
                 // differ for .bss, which reserves space without contributing bytes
                 u32 textSize = 0, dataSize = 0, bssSize = 0;
+                // largest alignment in each group: the group's base address is aligned to it
+                u32 textAlign = 4, dataAlign = 1, bssAlign = 1;
 
                 // it: each cross-file-merged (type, name) section
                 for (auto it = data.sections.begin(); it != data.sections.end(); ++it) {
                     std::vector<u8>* group;
                     std::vector<Section>* placements;
                     u32* groupSize;
+                    u32* groupAlign;
                     switch (it->type) {
-                    case SectionType::TEXT: group = &textBin; placements = &data.texts; groupSize = &textSize; break;
-                    case SectionType::DATA: group = &dataBin; placements = &data.datas; groupSize = &dataSize; break;
-                    case SectionType::BSS: group = &bssBin; placements = &data.bsses; groupSize = &bssSize; break;
+                    case SectionType::TEXT: group = &textBin; placements = &data.texts; groupSize = &textSize; groupAlign = &textAlign; break;
+                    case SectionType::DATA: group = &dataBin; placements = &data.datas; groupSize = &dataSize; groupAlign = &dataAlign; break;
+                    case SectionType::BSS: group = &bssBin; placements = &data.bsses; groupSize = &bssSize; groupAlign = &bssAlign; break;
                     default: continue; // OUTER, or ROD (not implemented yet) -- not merged
                     }
+
+                    // each section starts on its own alignment (zero bytes in between, except for
+                    // .bss without -padbss, which has no bytes)
+                    *groupSize = alignUp(*groupSize, it->alignment);
+                    *groupAlign = std::max(*groupAlign, it->alignment);
+                    if (it->type != SectionType::BSS || bssPadding)
+                        group->resize(*groupSize, 0);
 
                     it->sectionOffset = *groupSize; // group-relative for now
                     *groupSize += it->size;
@@ -430,9 +475,10 @@ namespace linker {
                     placements->push_back(placement);
                 }
 
+                // each group starts on its largest alignment (the gap is zero bytes in the binary)
                 data.textBase = (u32)origin;
-                data.dataBase = data.textBase + textSize;
-                data.bssBase = data.dataBase + dataSize;
+                data.dataBase = alignUp(data.textBase + textSize, dataAlign);
+                data.bssBase = alignUp(data.dataBase + dataSize, bssAlign);
 
                 // it: each placement-ledger entry in each group, patched group-relative -> absolute
                 for (auto it = data.texts.begin(); it != data.texts.end(); ++it) { it->start += data.textBase; it->end += data.textBase; }
@@ -449,9 +495,15 @@ namespace linker {
                     }
                 }
 
+                // totalBin index = address - origin, so the gaps between groups are filled too;
+                // without -padbss the binary ends after .data (no gap before an empty bssBin)
                 data.totalBin.clear();
                 data.totalBin.insert(data.totalBin.end(), textBin.begin(), textBin.end());
+                if (!dataBin.empty())
+                    data.totalBin.resize(data.dataBase - data.textBase, 0);
                 data.totalBin.insert(data.totalBin.end(), dataBin.begin(), dataBin.end());
+                if (!bssBin.empty())
+                    data.totalBin.resize(data.bssBase - data.textBase, 0);
                 data.totalBin.insert(data.totalBin.end(), bssBin.begin(), bssBin.end());
 
                 // it: each file
@@ -647,22 +699,19 @@ namespace linker {
                 return false;
             }
 
-            // formatted output: prepends {start address, program length} to totalBin. Runs last,
-            // so relocation positions (mapExpr) are unaffected by the header
+            // formatted output: turns totalBin into a format_data::Image in the output order.
+            // Runs last, so relocation positions (mapExpr) are unaffected by the header
             inline bool addHeader(EvalData& data) {
                 if (!formatted)
                     return true;
-                u32 start;
-                if (!findStartLabel(data, start))
+                format_data::Image image;
+                if (!findStartLabel(data, image.start))
                     return false;
-                u32 fields[2] = { start, (u32)data.totalBin.size() };
-                std::vector<u8> header;
-                // it: each header field
-                for (auto it = std::begin(fields); it != std::end(fields); ++it)
-                    for (int i = 0; i < 4; i++)
-                        header.push_back((u8)(*it >> (bigEndian ? 24 - 8 * i : 8 * i)));
-                data.totalBin.insert(data.totalBin.begin(), header.begin(), header.end());
-                return true;
+                image.length = (u32)data.totalBin.size();
+                image.endian = bigEndian ? format_data::Endian::BIG : format_data::Endian::LITTLE;
+                image.data.swap(data.totalBin);
+                data.totalBin.clear();
+                return image.getRaw(data.totalBin, image.endian);
             }
 
             inline bool evaluate(EvalData& data, const std::vector<std::pair<std::string, format::Format>>& objects) {

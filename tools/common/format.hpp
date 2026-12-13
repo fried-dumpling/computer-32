@@ -7,6 +7,8 @@
 namespace format_data {
 	using u32 = unsigned __int32;
 	using u8 = unsigned __int8;
+
+	const int version = 100;
 	
 	enum class SectionType {
 		OUTER,
@@ -48,6 +50,16 @@ namespace format_data {
 		list.push_back(conv.u8data[0]);
 	}
 
+	// a word in the given byte order (target binary data, e.g. Image::getRaw for dldr)
+	inline void push32(std::vector<u8>& list, u32 inst, Endian endian) {
+		if (endian == Endian::BIG) {
+			push32(list, inst);
+			return;
+		}
+		for (int i = 0; i < 4; i++)
+			list.push_back((u8)(inst >> (8 * i)));
+	}
+
 	inline u32 read32(std::vector<u8>::const_iterator& it) {
 		union {
 			u32 u32data;
@@ -61,6 +73,16 @@ namespace format_data {
 		return conv.u32data;
 	}
 
+	// a word in the given byte order
+	inline u32 read32(std::vector<u8>::const_iterator& it, Endian endian) {
+		if (endian == Endian::BIG)
+			return read32(it);
+		u32 value = 0;
+		for (int i = 0; i < 4; i++)
+			value |= (u32)*(it++) << (8 * i);
+		return value;
+	}
+
 	typedef struct _Section {
 		std::string name;
 		u32 type;
@@ -69,6 +91,7 @@ namespace format_data {
 		// address space the section occupies. Equals end - start for sections with content;
 		// a .bss section has no bytes in `binary` (start == end) but a nonzero size.
 		u32 size;
+		u32 alignment;
 
 		void getRaw(std::vector<u8>& out) {
 			out.insert(out.end(), name.begin(), name.end());
@@ -77,6 +100,7 @@ namespace format_data {
 			push32(out, start);
 			push32(out, end);
 			push32(out, size);
+			push32(out, alignment);
 		}
 
 		void loadRaw(std::vector<u8>::const_iterator& it) {
@@ -87,6 +111,7 @@ namespace format_data {
 			start = read32(it);
 			end = read32(it);
 			size = read32(it);
+			alignment = read32(it);
 		}
 	} Section;
 
@@ -160,6 +185,7 @@ namespace format_data {
 	} Identifier;
 
 	typedef struct _Header {
+		u32 version;
 		u32 sectionsStart, sectionsEnd;
 		u32 binaryStart, binaryEnd;
 		u32 mapperStart, mapperEnd;
@@ -169,10 +195,11 @@ namespace format_data {
 		u32 endian;
 
 		static u32 size() {
-			return 14 * (u32)sizeof(u32);
+			return 15 * (u32)sizeof(u32);
 		}
 
 		void getRaw(std::vector<u8>& out) {
+			push32(out, version);
 			push32(out, size());
 			push32(out, sectionsStart);
 			push32(out, sectionsEnd);
@@ -190,6 +217,7 @@ namespace format_data {
 		}
 
 		void loadRaw(std::vector<u8>::const_iterator& it) {
+			version = read32(it);
 			read32(it); // stored header size, recomputed via size() on re-serialize
 			sectionsStart = read32(it);
 			sectionsEnd = read32(it);
@@ -247,6 +275,7 @@ namespace format_data {
 			Header header = {};
 			u32 offset = Header::size();
 
+			header.version = format_data::version;
 			header.sectionsStart = offset; offset += (u32)sectionsRaw.size(); header.sectionsEnd = offset;
 			header.binaryStart = offset; offset += (u32)binary.size(); header.binaryEnd = offset;
 			header.mapperStart = offset; offset += (u32)mapperRaw.size(); header.mapperEnd = offset;
@@ -272,11 +301,15 @@ namespace format_data {
 			if (in.size() < Header::size())
 				return false;
 			auto it = in.cbegin();
+			read32(it); // version, checked below
 			if (read32(it) != Header::size())
 				return false;
 			it = in.cbegin();
 			Header header = {};
 			header.loadRaw(it);
+			if (header.version != format_data::version)
+				return false;
+
 			if (header.endian != (u32)Endian::LITTLE && header.endian != (u32)Endian::BIG)
 				return false;
 			endian = (Endian)header.endian;
@@ -308,7 +341,7 @@ namespace format_data {
 			auto sectionsIt = in.cbegin() + header.sectionsStart;
 			auto sectionsEndIt = in.cbegin() + header.sectionsEnd;
 			while (sectionsIt < sectionsEndIt) {
-				if (!fits(sectionsIt, sectionsEndIt, 1, 4 * sizeof(u32)))
+				if (!fits(sectionsIt, sectionsEndIt, 1, 5 * sizeof(u32)))
 					return false;
 				Section s = {};
 				s.loadRaw(sectionsIt);
@@ -369,6 +402,67 @@ namespace format_data {
 			return true;
 		}
 	} Format;
+
+	// linked program image (dlnk output without -raw, dldr output per image):
+	//   little: {start, length} little-endian words + program
+	//   big:    0xFFFFFFFF, {start, length} big-endian words + program
+	// loadRaw() picks the order from the first word (0xFFFFFFFF = big), so a little image
+	// can't start at 0xFFFFFFFF.
+	typedef struct _Image {
+		u32 start;
+		u32 length;
+		Endian endian;
+		std::vector<u8> data;
+
+		void clear() {
+			this->start = 0;
+			this->length = 0;
+			this->endian = Endian::LITTLE;
+			this->data.clear();
+		}
+
+		bool getRaw(std::vector<u8>& out, Endian endian = Endian::BIG) const {
+			if (endian == Endian::BIG) {
+				out.push_back(0xFF);
+				out.push_back(0xFF);
+				out.push_back(0xFF);
+				out.push_back(0xFF);
+			}
+				
+			push32(out, start, endian);
+			push32(out, length, endian);
+			out.insert(out.end(), data.begin(), data.end());
+
+			return true;
+		}
+
+		// reads one image from the start of `in` (bytes after its program are ignored)
+		bool loadRaw(const std::vector<u8>& in) {
+			size_t header = sizeof(u32) * 2;
+			if (in.size() < header)
+				return false;
+
+			auto it = in.cbegin();
+			this->endian = Endian::LITTLE;
+			if (in[0] == 0xFF && in[1] == 0xFF && in[2] == 0xFF && in[3] == 0xFF) {
+				this->endian = Endian::BIG;
+				header += sizeof(u32);
+				if (in.size() < header)
+					return false;
+				it += sizeof(u32);
+			}
+			this->start = read32(it, this->endian);
+			this->length = read32(it, this->endian);
+
+			if (in.size() - header < this->length)
+				return false;
+			this->data.assign(it, it + this->length);
+
+			return true;
+		}
+	} Image;
+
+
 }
 
 #endif

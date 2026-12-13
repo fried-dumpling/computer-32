@@ -16,7 +16,7 @@ RN={0x19:'sbp',0x1A:'zero',0x1B:'one',0x1C:'full',0x1D:'pc',0x1E:'stack',0x1F:'f
 MD=['32B','16L','8L','8H','S16H','S16L','S8L','S8H']
 FL=['zero','neg','pos','carry','carry4','ovf','one','gen']
 RR={0,1,3,4,6,8,0xA,0xC,0xE,0x10,0x11,0x13,0x14,0x16,0x18,0x1C,0x7D}   # reg, reg
-NONE={0x1D,0x71,0x72,0x73,0x74,0x75,0x76,0x77}                          # no operand
+NONE={0x71,0x72,0x73,0x74,0x75,0x76,0x77}                               # no operand
 def r(b): i=b>>3; return (RN.get(i,f'gen[{i}]'))+'.'+MD[b&7]
 def dis(w):
     op,a,b,c=w>>24,(w>>16)&255,(w>>8)&255,w&255; imm=(b<<8)|c
@@ -33,6 +33,7 @@ def dis(w):
     if op==0x78: return f'{n} {r(a)}, {"pri" if c&0x80 else "vec"} | {c&0x3F}'        # interld
     if op in (0x7A,0x7B): return f'{n} {r(a)}, {EXT.get(c,f"ext{c}")}'
     if op in (0x7C,0x7F): return f'{n} {c}'
+    if op==0x1D: return n if c==0 else ('block.srl' if c==1 else f'block md={c:#x}')   # md in byte 3
     if op==0x7E: return f'{"flush" if c&0x80 else "inval"} {r(a)}, {b-256 if b&0x80 else b}, {c&0x7F:#x}'
     return f'{n} {r(a)}, {imm:#x}'
 raw='-raw' in sys.argv
