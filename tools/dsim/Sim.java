@@ -441,7 +441,8 @@ public class Sim {
         if (o instanceof Object[]) { for (Object e : (Object[]) o) walk(e, depth + 1, seen, rf, zero, base, n); return; }
         if (o instanceof Iterable) { for (Object e : (Iterable<?>) o) walk(e, depth + 1, seen, rf, zero, base, n); return; }
         if (!o.getClass().getName().startsWith("de.neemann.digital.core")) return;
-        for (Class<?> c = o.getClass(); c != null && c != Object.class; c = c.getSuperclass())
+        // only Digital's own classes: java.base fields (e.g. Enum.name of External's Application.Type) are not accessible
+        for (Class<?> c = o.getClass(); c != null && c.getName().startsWith("de.neemann.digital.core"); c = c.getSuperclass())
             for (java.lang.reflect.Field f : c.getDeclaredFields()) {
                 if (java.lang.reflect.Modifier.isStatic(f.getModifiers()) || f.getType().isPrimitive()) continue;
                 f.setAccessible(true);
