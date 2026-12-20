@@ -1,6 +1,15 @@
-#define KERNEL_IMPL 1
 #include <kernel.hsm>
 
-.text handler:
+#define 
+#define
+#define
 
-.text 
+global __start
+.text main
+__start:
+
+
+.text kernel 
+
+; file write
+kfile_write
