@@ -1,4 +1,4 @@
-#define GR_BASE 0x8000000
+#define GR_BASE 0xFF010000
 #define GR_SIZE (160*90*4)
 
 #macro LSET 2

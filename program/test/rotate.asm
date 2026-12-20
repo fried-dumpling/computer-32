@@ -11,7 +11,7 @@
 ;    c0..c3 : rol  X, R  with R = 4 / 31 / 32 / 36
 ;    d0..d3 : ror  X, R  with R = 4 / 31 / 32 / 36
 ; =====================================================================
-#define IO_BASE 0x4000000
+#define IO_BASE 0xFF000000
 #define TERM_OUT 12
 #define X 0x12345678
 

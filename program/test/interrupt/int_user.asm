@@ -6,7 +6,7 @@
 ;  user mode with iret: mem[ISTACK-4] = user, istack = ISTACK-4,
 ;  int-tmplv = 0 (ker 0, mask 0, level 0).
 ;  user code makes no memory access: the MMU keeps user mode off the
-;  terminal at 0x4000000 (a PUTC there faults, 2026-11-22). it puts a mark
+;  terminal at 0xFF000000 (a PUTC there faults, 2026-11-22). it puts a mark
 ;  in gen[7] and calls syscall; sysh (kernel) prints "S<mark>" and logs
 ;  {R, int-level, int-tmplv, istack}. in user:
 ;    gen[7] = 'U', syscall      -> "SU", iret back to user

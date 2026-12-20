@@ -32,7 +32,7 @@
 ;  (or the call did not flush with halt = 1 in this layout, see the dump).
 ;  reset the cpu between a and b runs so both start from the same state.
 ; =====================================================================
-#define IO_BASE 0x4000000
+#define IO_BASE 0xFF000000
 #define KEY_IN 0
 #define KEY_V 4
 #define KEY_R 8

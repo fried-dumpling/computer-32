@@ -54,7 +54,7 @@ dldr <image1> [image2 ...] [-o <output.bin>] [-big|-little] [-org N] [-v]
 ## 2. 파일 구조
 
 ```asm
-#define IO_BASE 0x4000000      ; 전처리 지시어는 어디든 올 수 있음
+#define IO_BASE 0xFF000000     ; 전처리 지시어는 어디든 올 수 있음
 
 .data                          ; 첫 섹션 이전에는 지시어 외에 아무것도 올 수 없음
 value:  4, 42
@@ -321,7 +321,7 @@ ex-6 – ex-11(값 6~11)는 예약이라 이름이 없습니다. 2026-11-16 시�
 ### `#define`
 
 ```asm
-#define IO_BASE 0x4000000
+#define IO_BASE 0xFF000000
 #define SIZE (4*20)              ; 토큰이 여러 개면 반드시 괄호로 묶기
 ```
 

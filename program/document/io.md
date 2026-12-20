@@ -25,7 +25,7 @@ dasm io/io.asm -o io.o
 dlnk main.o io.o -o main.bin        ; main.o를 먼저
 ```
 
-- `io.hsm`의 상수: `IO_BASE`(0x4000000), `IO_KEY_IN`(0), `IO_KEY_V`(4), `IO_KEY_R`(8), `IO_TERM_OUT`(12).
+- `io.hsm`의 상수: `IO_BASE`(0xFF000000, 2026-12-19 memory map), `IO_KEY_IN`(0), `IO_KEY_V`(4), `IO_KEY_R`(8), `IO_TERM_OUT`(12).
 - 예전 프로그램처럼 `gen[24]`에 `IO_BASE`를 넣어 둘 필요가 없습니다. 각 함수가 `gen[13]`에 직접 만듭니다.
 - 문자열은 바이트 문자열입니다. `.data`의 리터럴(`msg: 8, "Hi"`)을 그대로 넘기면 되고, 크기를 길이보다 크게 잡아 끝에 0이 오게 합니다. 정렬은 필요 없습니다. `io_getline`의 프롬프트와 버퍼도 바이트 문자열입니다(`s_prompt: 4, "> "`).
   - 예전의 word 문자열과 `io_printb`/`io_printlnb`는 없앴습니다(2026-10-17). `io_print`/`io_println`이 대신합니다.

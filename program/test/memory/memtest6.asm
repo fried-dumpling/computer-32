@@ -18,7 +18,7 @@
 ;  5  push to X+0x40    (bit 6)
 ;  6  call to X+0x100   (exactly the M4 shape : ld, jmp, call)
 ; =====================================================================
-#define IO_BASE 0x4000000
+#define IO_BASE 0xFF000000
 #define KEY_IN 0
 #define KEY_V 4
 #define KEY_R 8

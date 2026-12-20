@@ -23,7 +23,7 @@
 ;    m* : carry kept over mov / set / ld / st / push / pop, sub -> addc
 ;  carry in is set with CIN(v) = "cmpi 0, v" (v = 1 borrows).
 ; =====================================================================
-#define IO_BASE 0x4000000
+#define IO_BASE 0xFF000000
 #define TERM_OUT 12
 
 #macro LSET 2

@@ -20,7 +20,7 @@
 ;    H9  : cmp after a store to the terminal and 8 loads in flight
 ;    H10 : like H2, but the target is far ahead (fetch keeps going past halt)
 ; =====================================================================
-#define IO_BASE 0x4000000
+#define IO_BASE 0xFF000000
 #define TERM_OUT 12
 
 #macro PUTC 1

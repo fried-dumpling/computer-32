@@ -8,7 +8,7 @@
 ;  the last two. the name is printed BEFORE the test runs, so a hang
 ;  stops right after the name of the test that hung.
 ; =====================================================================
-#define IO_BASE 0x4000000
+#define IO_BASE 0xFF000000
 #define TERM_OUT 12
 
 #macro LSET 2

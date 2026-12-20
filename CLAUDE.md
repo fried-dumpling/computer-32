@@ -35,7 +35,7 @@ Default width is 4 bytes per row. Useful for inspecting assembled output.
 
 ### Emulator
 
-Instruction-level ISA-32 emulator for testing programs (not the Digital circuit): `tools/emu/isa32emu.py`. Little endian, byte addressed memory, IO at `0x4000000`.
+Instruction-level ISA-32 emulator for testing programs (not the Digital circuit): `tools/emu/isa32emu.py`. Little endian, byte addressed memory, keyboard/terminal at `0xFF000000` (other devices are not emulated; an access there raises).
 
 ```
 python tools/emu/isa32emu.py <program.bin> ["keyboard input"] [-raw]
@@ -215,7 +215,7 @@ Instruction semantics, flags and ABI: `document/ISA.md`. Assembler syntax: `docu
 
 ### Running on the circuit
 
-`components/computer-32-test.dig` starts in the boot ROM (`boot/boot.bin`, source `boot/src/boot.asm`). The boot loader reads the image in `boot/rom.bin` (loaded by `rom-test.dig`, autoReload) at ROM `0xFC000000`: word 0 = start address, word 1 = length in bytes, then the program. It copies the program to RAM at 0 and jumps to the start address. So link with the default header straight into the ROM file:
+`components/computer-32-test.dig` starts in the boot ROM (`boot/boot.bin`, source `boot/src/boot.asm`). The boot loader reads the image in `boot/rom.bin` (loaded by `rom-test.dig`, autoReload) at ROM `0xFFF00000`: word 0 = start address, word 1 = length in bytes, then the program. It copies the program to RAM at 0 and jumps to the start address. So link with the default header straight into the ROM file:
 
 ```
 dlnk main.o lib.o -o ../boot/rom.bin      ; from program/
@@ -223,7 +223,7 @@ dlnk main.o lib.o -o ../boot/rom.bin      ; from program/
 
 `.bss` is not copied (add `-padbss` if it must start as zero). Old file headers that say `-o run.txt` are from the earlier preload-program-file flow.
 
-Memory map (`boot/src/boot.asm`): RAM `0x00000000-0x03FFFFFF`, keyboard/terminal `0x04000000` (KEY_IN, KEY_V, KEY_R, TERM_OUT at offsets 0/4/8/12), display `0x08000000` (GraphicCard 160×90, one word per pixel, `0x8000 + RGB555`), ROM `0xFC000000-0xFC3FFFFF`, boot `0xFFFFFF00-0xFFFFFFFF`.
+Memory map (`document/ISA-32.xlsx`, 2026-12-19; details and device registers in `document/ISA.md` section 7): RAM `0x00000000-0xFEFFFFFF`, keyboard/terminal `0xFF000000` (KEY_IN, KEY_V, KEY_R, TERM_OUT at offsets 0/4/8/12), display `0xFF010000` (GraphicCard 160×90, one word per pixel, `0x8000 + RGB555`), disk `0xFF020000`, ROM `0xFFF00000-0xFFF7FFFF`, timer `0xFFF80000`, boot `0xFFFFFC00-0xFFFFFFFF` (reset PC `0xFFFFFF00`). Interrupt ids: timer 7, disk 8, keyboard 9. Programs use `#define IO_BASE 0xFF000000`. The circuit's decoders do not all match yet (ISA.md section 7).
 
 ### Known circuit problems that affect programs
 

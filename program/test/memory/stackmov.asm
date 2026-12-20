@@ -25,7 +25,7 @@
 ;    k : like b without DELAY before
 ;    l : mov stack, T ; pop R ; push V         (R = mem[T])
 ; =====================================================================
-#define IO_BASE 0x4000000
+#define IO_BASE 0xFF000000
 #define TERM_OUT 12
 
 #macro LSET 2

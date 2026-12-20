@@ -22,7 +22,7 @@
 ;    i  : pop flag (0) ; cmp 0,1, the pop's load late  expect 4A
 ;         (DELAY before: the pop waits in the load buffer)
 ; =====================================================================
-#define IO_BASE 0x4000000
+#define IO_BASE 0xFF000000
 #define TERM_OUT 12
 
 #macro LSET 2

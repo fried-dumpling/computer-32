@@ -9,7 +9,7 @@
 ;  at the test. every test repeats ROUNDS times (timing dependent bugs).
 ;  the harness only uses instructions already proven on the circuit.
 ; =====================================================================
-#define IO_BASE 0x4000000
+#define IO_BASE 0xFF000000
 #define TERM_OUT 12
 #define ROUNDS 16
 

@@ -2,14 +2,17 @@
 ; boot loader program
 ; org 0xFFFFFF00
 ;
-; ram       0x00000000 ~ 0x03FFFFFF 
-; key/term  0x04000000 ~ 0x04000003 (Data, Valid, Pop, Term)
-; display   0x08000000 ~ 0x0801FFFF (160 x 80)
-; rom       0xFC000000 ~ 0xFC3FFFFF (read only)
-; boot      0xFFFFFF00 ~ 0xFFFFFFFF (inst only)
+; memory map (ISA-32.xlsx, 2026-12-19)
+; ram       0x00000000 ~ 0xFEFFFFFF
+; key/term  0xFF000000 ~ 0xFF00000C (Data, Valid, Pop, Term)
+; display   0xFF010000 ~ 0xFF01FFFF (160 x 90)
+; disk      0xFF020000 ~ 0xFF02FFFF
+; rom       0xFFF00000 ~ 0xFFF7FFFF (read only)
+; timer     0xFFF80000 ~ 0xFFF8000C
+; boot      0xFFFFFC00 ~ 0xFFFFFFFF (inst only, 0xFFFFFF00 = reset PC)
 ; ========================================
 
-#define ROM 0xFC000000
+#define ROM 0xFFF00000
 #define RAM 0x00000000
 
 #macro LSET 2

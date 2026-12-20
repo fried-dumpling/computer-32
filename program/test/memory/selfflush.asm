@@ -30,7 +30,7 @@
 ;        no load near the store: checks that the store uses the stack
 ;        value before the younger push
 ; =====================================================================
-#define IO_BASE 0x4000000
+#define IO_BASE 0xFF000000
 #define TERM_OUT 12
 #define ROUNDS 16
 #define DECOY 0x0BAD0BAD

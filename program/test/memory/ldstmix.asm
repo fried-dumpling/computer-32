@@ -20,7 +20,7 @@
 ;    m5 : B[] from m4 read back and checked after the loop
 ;    m6 : pointer chase through D[] with a store between every load
 ; =====================================================================
-#define IO_BASE 0x4000000
+#define IO_BASE 0xFF000000
 #define TERM_OUT 12
 #define V0 0x5A000011
 #define K 0x01030507

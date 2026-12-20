@@ -35,7 +35,7 @@
 ;    n : like d without DELAY                         expect 000099AA
 ;  partial loads go into a register cleared first (ld keeps other bits).
 ; =====================================================================
-#define IO_BASE 0x4000000
+#define IO_BASE 0xFF000000
 #define TERM_OUT 12
 
 #macro LSET 2

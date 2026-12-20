@@ -22,7 +22,7 @@
 ;  6  loop has no memory op ; st X = 7 ; ld X                      -> 7
 ;  7  loop st Y ; after the loop ld X (X = 0x66)                   -> 66
 ; =====================================================================
-#define IO_BASE 0x4000000
+#define IO_BASE 0xFF000000
 #define KEY_IN 0
 #define KEY_V 4
 #define KEY_R 8

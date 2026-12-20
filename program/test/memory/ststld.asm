@@ -22,7 +22,7 @@
 ;    h : st X<-A1 ; st Y1 ; st X<-B2 ; ld X                expect B2
 ;  the late data comes from the DELAY chain (gen[9] - gen[9] + value).
 ; =====================================================================
-#define IO_BASE 0x4000000
+#define IO_BASE 0xFF000000
 #define TERM_OUT 12
 
 #macro LSET 2

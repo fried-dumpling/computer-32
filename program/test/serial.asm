@@ -23,7 +23,7 @@
 ;    e 00000002   SMC inside a callee, ret works after it
 ;    f 00000002   SMC after a taken jmp + block
 ; =====================================================================
-#define IO_BASE 0x4000000
+#define IO_BASE 0xFF000000
 #define TERM_OUT 12
 
 #macro LSET 2

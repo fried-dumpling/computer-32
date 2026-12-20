@@ -18,7 +18,7 @@
 ; =====================================================================
 #include<../floatingpoint/float.hsm>
 
-#define IO_BASE 0x4000000
+#define IO_BASE 0xFF000000
 #define TERM_OUT 12
 
 ; reg = 32 bit constant (proven order)

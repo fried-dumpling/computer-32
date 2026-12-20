@@ -71,7 +71,7 @@
 
 #### 스택
 
-- `stack`은 아래로 자라고 4바이트 정렬을 유지합니다. `push`는 `stack -= 4; mem[stack] = v`입니다.
+- `stack`은 아래로 자라고 4바이트 정렬을 유지합니다. `push`는 `stack -= 4; mem[stack] = v`입니다. `push`/`pop`은 mode와 상관없이 항상 4바이트씩 움직입니다(5절 `push` / `pop`의 stack 이동량).
 - red zone은 없습니다. ISR은 `istack`을 쓰므로 인터럽트가 사용자 `stack` 아래를 덮어쓰지는 않습니다. 그래도 지금은 `stack` 아래 메모리에 값을 두지 않는 것을 규칙으로 합니다.
 - `sbp`는 frame pointer입니다. 쓰지 않는 함수는 보존만 하면 됩니다.
 
@@ -89,7 +89,7 @@
   - 사용자 코드에서는 늘 쓰레기 값입니다.
   - 커널은 사용자 모드로 돌아가기 전에 `kt1`을 0으로 지웁니다(커널 값 유출 방지). `kt0`에는 사용자 자신의 `stack`이 들어 있으므로 지우지 않아도 됩니다.
   - 인터럽트를 다시 허용(mask = 0)하기 전에 `kt0`/`kt1`을 다 쓰거나 저장합니다.
-- **`addr`** (`gen[24]`): 주소 base 전용 레지스터이며 보존됩니다. base는 아무 레지스터나 될 수 있고(`ld`/`st` opcode 하위 5비트), base 하나로는 64KB 창 하나에만 닿습니다. IO(`0x04000000`)나 디스플레이(`0x08000000`) base는 함수 안에서 만들어 쓰면 됩니다(`IO_LDBASE`, 2명령).
+- **`addr`** (`gen[24]`): 주소 base 전용 레지스터이며 보존됩니다. base는 아무 레지스터나 될 수 있고(`ld`/`st` opcode 하위 5비트), base 하나로는 64KB 창 하나에만 닿습니다. IO(`0xFF000000`)나 디스플레이(`0xFF010000`) base는 함수 안에서 만들어 쓰면 됩니다(`IO_LDBASE`, 2명령).
 - **`zero` / `one` / `full`**: 0, 1, `0xFFFFFFFF`는 레지스터에 담지 말고 이 상수 레지스터를 씁니다.
 
 #### syscall과 인터럽트
@@ -187,7 +187,17 @@
   | 4 | privilege fault | user에서 kernel 명령 실행(아래 "권한 검사") |
   | 5 | alignment fault | half가 홀수 주소, word가 4의 배수가 아닌 주소(3절) |
 
-- 외부 IRQ 선이 어떤 id를 쓰는지(테스트는 id 3, 4)와 atomic abort 등 다른 동기 예외의 id는 미정입니다. 테스트의 IRQ id 3, 4는 page/privilege fault와 같은 번호이므로 정할 때 나눠야 합니다.
+- 장치 IRQ id (2026-12-19 시트). 회로(`computer-32-test.dig`)의 `INT-in` 연결도 이와 같습니다.
+
+  | id | 용도 |
+  |---|---|
+  | 2, 6, 10 | 예약 |
+  | 7 | timer (`TMR-interrupt`, 7절) |
+  | 8 | disk (`DSK-interrupt`, disk-drive `fin`) |
+  | 9 | keyboard (`KBD-interrupt`, 키 입력 대기) |
+  | 11~63 | 일반 (시트에는 11~64. 예전 시트는 6~16 예약, 17~64 일반) |
+
+- atomic abort 등 다른 동기 예외의 id는 미정입니다. 지금 테스트(`inttest`)는 외부 IRQ로 id 3, 4를 씁니다. 이 번호는 page/privilege fault와 같으므로 테스트를 바꿀 때 나눠야 합니다.
 - 아직 정하지 않은 것: 같은 사이클에 겹친 fault의 우선순위, `syscall`/`iret` 중 data fault(회로가 처리하지 않음).
 
 ### 권한 검사 (회로 상태, 2026-11-29)
@@ -358,6 +368,21 @@ ALU 명령(`add`–`testi`, op 00–19)은 모두 bit 00–05를 씁니다. 명�
 
 `ld`/`st`는 opcode 하위 5비트에 base 레지스터 id(00–1F)를 넣습니다.
 
+#### `push` / `pop`의 stack 이동량 (2026-12-19, dsim)
+
+- `push`/`pop`은 레지스터 mode와 상관없이 항상 `stack`을 4바이트씩 움직입니다(`push`: `stack -= 4`, `pop`: `stack += 4`). 전에는 mode의 접근 폭(1/2/4바이트)만큼 움직였습니다. 그래서 `stack`은 언제나 4바이트 정렬을 유지합니다.
+- 메모리에 접근하는 폭은 `ld`/`st`처럼 mode를 따릅니다(`32B`/`16L`/`8L`/`8H`). `pop`의 부분 load는 레지스터의 나머지 bit를 그대로 둡니다.
+- 부분 mode에서 접근하는 바이트 위치는 회로에서 측정한 값입니다(`stack` = 이동 후 값, 4바이트 칸 = `[stack]..[stack+3]`).
+
+| mode | `push`가 쓰는 곳 | `pop`이 읽는 곳 |
+|---|---|---|
+| `32B` | `[stack]..[stack+3]` | `[stack]..[stack+3]` |
+| `16L` | `[stack+2]..[stack+3]` ← bit 15..0 | `[stack]..[stack+1]` → bit 15..0 |
+| `8L` | `[stack+3]` ← bit 7..0 | `[stack]` → bit 7..0 |
+| `8H` | `[stack+3]` ← bit 15..8 | `[stack]` → bit 15..8 |
+
+- 즉 부분 mode의 `push`는 칸의 위쪽 끝(이동 전 `stack` - 폭)에 쓰고, `pop`은 칸의 아래쪽 끝(`stack`)에서 읽습니다. 그래서 같은 mode의 `push` → `pop`은 값이 돌아오지 않습니다(`16L`을 push하고 `16L`로 pop하면 칸의 다른 두 바이트를 읽음). 의도한 동작인지 확인이 필요합니다. 그전까지 프로그램은 `32B`로만 push/pop합니다(에뮬레이터도 `32B` 외의 push/pop은 에러).
+
 ### 흐름 제어 (user)
 
 | op | 이름 | byte 1 | byte 2–3 | 동작 |
@@ -466,3 +491,49 @@ kernel이 user 주소를 user mode의 base-limit으로 계산합니다. 메모�
 | ABI 별칭 | `lret` / `hret` (`gen[0]`/`gen[1]`), `at` / `kt0` / `kt1` / `addr` (`gen[21]`–`gen[24]`) | 없음. `gen[n]`으로 써야 함. 추가하려면 lexer 키워드라 cache version을 올리고, 기존 프로그램의 라벨·`#define`과 겹치는지 확인 필요 |
 | pseudo-instruction, 링커 veneer | `at` 예약 | 없음. 링커는 정해진 필드에 재배치 값만 패치함 |
 | `iret` | `istack` 기준 (2.2절) | 인코딩만 있음(77). 에뮬레이터는 인터럽트 명령을 지원하지 않음 |
+
+## 7. 메모리 맵 (2026-12-19 시트)
+
+| 범위 | 장치 | 비고 |
+|---|---|---|
+| `0x00000000`–`0xFEFFFFFF` | RAM | 회로의 RAM은 상위 byte ≠ `0xFF`이면 선택됩니다 |
+| `0xFF000000`–`0xFF00000C` | keyboard / terminal | offset 0 `KEY_IN`(ld), 4 `KEY_V`(ld), 8 `KEY_R`(st), 12 `TERM_OUT`(st) |
+| `0xFF010000`–`0xFF01FFFF` | display | GraphicCard 160×90, word 1개 = 픽셀 1개(`0x8000 + RGB555`) |
+| `0xFF020000`–`0xFF02FFFF` | disk | 아래 레지스터 |
+| `0xFFF00000`–`0xFFF7FFFF` | ROM | 읽기 전용. boot 로더가 여기서 프로그램 이미지를 읽습니다 |
+| `0xFFF80000`–`0xFFF8000C` | timer | 아래 레지스터 |
+| `0xFFFFFC00`–`0xFFFFFFFF` | boot ROM | 명령 전용. reset PC `0xFFFFFF00`. 회로의 ROM은 64 word라 1KB 안에서 4번 반복됩니다 |
+
+- 프로그램은 `#define IO_BASE 0xFF000000`을 씁니다(`program/io/io.hsm` 등). 에뮬레이터는 keyboard/terminal만 흉내 내고, `0xFF000000` 이상의 다른 주소에 접근하면 오류를 냅니다.
+- 예전 맵: RAM `0x00000000`, key/term `0x04000000`, display `0x08000000`, disk `0x18000000`, ROM `0xFC000000`, boot `0xFFFFFF00`.
+
+### disk 레지스터 (word 접근만)
+
+| offset | 이름 | 내용 |
+|---|---|---|
+| `0x000`–`0x1FC` | RAM (word 0–127) | 쓸 데이터 또는 읽은 데이터, 512 byte |
+| `0x200` | INDEX (word 128) | block 번호 |
+| `0x204` | COMMAND (word 129) | 0 없음, 1 read, 2 write, 3 invalid(다음 클럭에 0이 됨) |
+| `0x208` | STAT (word 130) | b0 reading, b1 read 완료, b2 writing, b3 write 완료 |
+
+### timer 레지스터 (회로 `timer.dig`, 2026-12-19 확인)
+
+시트에는 범위만 있어서 회로를 읽고 정리했습니다. 기준 clock은 `C-ref`(1kHz)입니다.
+
+| offset | 읽기 | 쓰기 |
+|---|---|---|
+| `0x0` | 리셋 후 지난 ms (32비트) | alarm: N ms 뒤에 IRQ id 7을 한 번 냄 |
+| `0x4` | 리셋 후 지난 초 | — |
+| `0x8`, `0xC` | — | — |
+
+### 회로 상태 (2026-12-19, dsim으로 확인)
+
+시트와 아직 다른 곳입니다. 회로를 고치면 이 목록을 지웁니다.
+
+- keyboard/terminal decoder Const가 `0x3FC0000+i`라 `0x0FF00000`–`0x0FF0000C`를 디코드합니다. `0x3FC00000+i`이어야 합니다.
+- display decoder가 `0xFF02`(disk 자리)입니다. `0xFF01`로 바꿀 때 GraphicCard `A`가 addr bit 2–16을 쓰므로 bit 16(= 1)이 들어가지 않게 해야 합니다.
+- disk decoder가 아직 addr[31:26] == 8(`0x20000000`)입니다. keyboard/terminal과 disk의 지금 주소는 RAM 범위와 겹쳐서, 읽으면 bus short가 납니다.
+- timer:
+  - offset 0을 읽으면 ms counter와 alarm Register의 Driver가 함께 켜져 short가 납니다(`Comparator@1460,1020`의 Const 0).
+  - 1초 sub-counter가 1000과 비교해서 1001 tick마다 넘어갑니다(999여야 함).
+  - alarm counter의 clr를 `ref` edge에서만 샘플하므로, 실시간(GUI)에서는 `C` 한 클럭짜리 쓰기 pulse를 대부분 놓칩니다. dsim은 clock을 하나만 돌려서 이 문제가 보이지 않습니다(`C-ref`는 돌지 않음).

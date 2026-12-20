@@ -286,6 +286,7 @@ CPU 쪽:
 - [x] 메모리 맵 확정 (`boot/src/boot.asm` 머리 주석)
   - RAM `0x00000000`, key/term `0x04000000`, display `0x08000000`, ROM `0xFC000000` (bit 31:22 == 0x3F0 디코딩)
   - boot ROM `0xFFFFFF00` (64 word, 명령 전용) — reset PC
+  - 2026-12-19 시트에서 memory map이 바뀜(IO는 `0xFF000000`부터, ROM `0xFFF00000`, timer/disk 추가): `ISA.md` 7절
 - [x] 부트 코드: ROM의 dlnk 헤더(시작 주소, 길이)를 읽고 프로그램을 RAM으로 word 단위 복사, `block` 후 시작 주소로 점프
 - [x] 툴 지원: `dlnk` 출력에 8바이트 헤더(시작 주소, 길이), `-raw`(헤더 없음), `-start <label>`. 진입 프로그램은 `global _start` + `.text` 첫 줄에 `_start:`
 - [x] BTB 버그 수정: 예측 taken 분기가 target+4를 fetch하던 문제

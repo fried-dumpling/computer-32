@@ -15,7 +15,7 @@
 #define IRQ_LEV 1               ; its level, so int-level in the handler = 0x91
 #define PKER 0x80               ; int_pri ker bit: the handler runs in kernel (else it enters as user)
 
-#define IO_BASE 0x4000000
+#define IO_BASE 0xFF000000
 #define TERM_OUT 12
 #define ISTACK 0x2000           ; istack before the interrupt
 #define SENT 0x5A5A5A5A         ; words around ISTACK start as this

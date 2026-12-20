@@ -34,7 +34,7 @@
 #ifndef IO_H
 #define IO_H 1
 
-#define IO_BASE 0x4000000
+#define IO_BASE 0xFF000000
 #define IO_KEY_IN 0             ; current key
 #define IO_KEY_V 4              ; nonzero if a key is waiting
 #define IO_KEY_R 8              ; store : consume the current key

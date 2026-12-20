@@ -10,7 +10,7 @@
 ;    c3  stexp istack (kernel instr.)     -> privilege fault 'V', R = c3
 ;    c4  jmp  0x6000 (fetch above plimit) -> 'P', R = 0x6000
 ;    c5  iret (kernel instr.)             -> 'V', R = c5
-;    c6  st   terminal 0x4000000          -> 'P', R = c6
+;    c6  st   terminal 0xFF00000C         -> 'P', R = c6
 ;    wrong path: a ld 0x6000 and a stexp behind a taken jmp (BTB miss)
 ;    must not trap
 ;    syscall                              -> 'S', goes to fin

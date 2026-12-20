@@ -27,7 +27,7 @@
 ;    j : jmp.one (00000100)
 ;    b : taken jmp.zero after cmp (00000100)
 ; =====================================================================
-#define IO_BASE 0x4000000
+#define IO_BASE 0xFF000000
 #define TERM_OUT 12
 
 #macro LSET 2

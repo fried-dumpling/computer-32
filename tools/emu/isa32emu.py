@@ -20,8 +20,11 @@ into 0xFFFFFFFF gives 0xFFFFFF22), so clear R first for a zero-extended
 byte. a partial st writes only its bytes (measured on the circuit,
 2026-10-18).
 
-IO (addr >= IO_BASE) is word wide, any width : KEY_IN, KEY_V read,
-KEY_R / TERM_OUT store.
+Memory map (document/ISA-32.xlsx, 2026-12-19): RAM 0x00000000-0xFEFFFFFF
+(only the first MEM_SIZE bytes are emulated), keyboard/terminal at IO_BASE
+0xFF000000. IO is word wide, any width : KEY_IN, KEY_V read, KEY_R / TERM_OUT
+store. The other devices at 0xFF000000 and above (display, disk, ROM, timer,
+boot) are not emulated: an access there raises.
 
 Flags (zero, neg, pos, carry, carry4, overflow = bits 0..5), measured on
 the circuit with dsim (2026-11-27, program/test/carry.asm). Every ALU op
@@ -63,8 +66,9 @@ load_image() also reads the default dlnk output with its 8 byte header
 
 import struct
 
-IO_BASE = 0x4000000
+IO_BASE = 0xFF000000        # keyboard / terminal (IO_BASE .. IO_BASE + 0xF)
 KEY_IN, KEY_V, KEY_R, TERM_OUT = 0, 4, 8, 12
+DEV_BASE = 0xFF000000       # devices from here up (RAM is below)
 MEM_SIZE = 0x100000         # emulated RAM (1 MB), accesses beyond it raise
 
 FLAG_NAMES = ("zero", "neg", "pos", "carry", "carry4", "overflow")
@@ -115,12 +119,15 @@ class CPU:
 
     # ---- memory -------------------------------------------------------
     def check(self, addr, size):
+        if addr >= DEV_BASE:
+            raise EmuError(f"access {addr:#x}: device not emulated (only keyboard/terminal"
+                           f" at {IO_BASE:#x}) at pc={self.pc:#x}")
         if addr + size > MEM_SIZE:
             raise EmuError(f"access {addr:#x} outside memory at pc={self.pc:#x}")
 
     def load(self, addr, size=4):
         addr &= M32
-        if addr >= IO_BASE:
+        if IO_BASE <= addr < IO_BASE + 16:
             off = addr - IO_BASE
             if off == KEY_V:
                 return 1 if self.keys else 0
@@ -132,7 +139,7 @@ class CPU:
 
     def store(self, addr, v, size=4):
         addr &= M32
-        if addr >= IO_BASE:
+        if IO_BASE <= addr < IO_BASE + 16:
             off = addr - IO_BASE
             if off == KEY_R and self.keys:
                 self.keys.pop(0)

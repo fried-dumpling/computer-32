@@ -19,7 +19,7 @@
 ;  8  loop     : st X ; ld X, branch is a forward jmp + backward jmp.one
 ;  9  loop     : st X ; ld X  (= memtest2 L2, the one that hung)
 ; =====================================================================
-#define IO_BASE 0x4000000
+#define IO_BASE 0xFF000000
 #define KEY_IN 0
 #define KEY_V 4
 #define KEY_R 8

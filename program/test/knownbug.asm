@@ -20,7 +20,7 @@
 ;         stops after "h 1". expected "h 123".
 ;  this is the only test that ends with halt (it is part of the test).
 ; =====================================================================
-#define IO_BASE 0x4000000
+#define IO_BASE 0xFF000000
 #define TERM_OUT 12
 
 #macro LSET 2
