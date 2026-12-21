@@ -219,7 +219,7 @@
       <elementAttributes>
         <entry>
           <string>Value</string>
-          <long>66846723</long>
+          <long>1069547523</long>
         </entry>
         <entry>
           <string>Bits</string>
@@ -267,7 +267,7 @@
       <elementAttributes>
         <entry>
           <string>Value</string>
-          <long>66846720</long>
+          <long>1069547520</long>
         </entry>
         <entry>
           <string>Bits</string>
@@ -329,7 +329,7 @@
       <elementAttributes>
         <entry>
           <string>Value</string>
-          <long>66846721</long>
+          <long>1069547521</long>
         </entry>
         <entry>
           <string>Bits</string>
@@ -475,7 +475,7 @@
       <elementAttributes>
         <entry>
           <string>Value</string>
-          <long>66846722</long>
+          <long>1069547522</long>
         </entry>
         <entry>
           <string>Bits</string>
@@ -542,7 +542,7 @@
       <elementAttributes>
         <entry>
           <string>Value</string>
-          <long>65282</long>
+          <long>65281</long>
         </entry>
         <entry>
           <string>Bits</string>
@@ -2582,7 +2582,7 @@
       <elementAttributes>
         <entry>
           <string>Bits</string>
-          <int>6</int>
+          <int>16</int>
         </entry>
       </elementAttributes>
       <pos x="-380" y="1820"/>
@@ -2592,11 +2592,11 @@
       <elementAttributes>
         <entry>
           <string>Value</string>
-          <long>8</long>
+          <long>65282</long>
         </entry>
         <entry>
           <string>Bits</string>
-          <int>6</int>
+          <int>16</int>
         </entry>
       </elementAttributes>
       <pos x="-400" y="1840"/>
@@ -2610,7 +2610,7 @@
         </entry>
         <entry>
           <string>Output Splitting</string>
-          <string>26-31</string>
+          <string>16-31</string>
         </entry>
       </elementAttributes>
       <pos x="-420" y="1820"/>
