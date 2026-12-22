@@ -9,7 +9,7 @@
 dasm <input.txt> [-o <output.o>] [-big|-little] [-noalign] [-file] [-token] [-preproc] [-eval] [-bin]
 dlnk <input1.o> [input2.o ...] [-o <output.bin>] [-big|-little] [-org N] [-padbss] [-raw | -start <label>] [-v]
 hexdump <file> [-o <output.txt>] [-big|-little] [-nodec] [-width N] [-bundle N]
-dldr <image1> [image2 ...] [-o <output.bin>] [-big|-little] [-org N] [-v]
+dldr <image1> [image2 ...] [-o <output.bin>] [-big|-little] [-org N] [-disk] [-v]
 ```
 
 | 도구 | 옵션 | 동작 |
@@ -29,6 +29,7 @@ dldr <image1> [image2 ...] [-o <output.bin>] [-big|-little] [-org N] [-v]
 | dlnk | `-start <label>` | 헤더의 시작 주소로 쓸 라벨 (기본 `_start`, 9절). `-raw`와 같이 쓸 수 없음 |
 | dlnk | `-v` | 링크 요약(`linked N file(s) -> ...`)을 stderr에 출력 |
 | dldr | `-org N` | 첫 이미지 앞에 채울 0 바이트 수 (기본 0) |
+| dldr | `-disk` | 출력을 disk 이미지로 씀: 512 바이트 block마다 앞에 4 바이트 block 번호 (little-endian) |
 | dldr | `-v` | 요약(`loaded N image(s) -> ...`)을 stderr에 출력 |
 | hexdump | `-nodec` | 오른쪽 문자 열 없이 16진수만 |
 | hexdump | `-width N` | 한 줄 바이트 수 (기본 4) |
@@ -452,6 +453,7 @@ global section       ; 이름 없는 섹션(.text / .data / .bss)
   - 시작 라벨은 기본 `_start`이고 `-start <label>`로 바꿉니다. `global`로 내보낸 이름을 먼저 찾고, 없으면 파일 지역 라벨 중에서 찾습니다. 지역 라벨은 한 파일에만 있어야 합니다(여러 파일에 있으면 오류 — `global`로 선언).
   - 라벨이 없으면 링크 오류입니다. 헤더가 필요 없으면 `-raw`를 줍니다(예전 출력과 같음).
 - **dldr (로더)**: dlnk 이미지 여러 개를 하나의 파일로 묶습니다. `-org N`만큼 0을 채운 뒤 입력 순서대로 각 이미지(헤더 + 프로그램)를 그대로 이어 붙입니다(`dldr a.bin b.bin`의 출력은 `a.bin`과 `b.bin`을 연결한 것과 같음). 이미지 사이에 표시 워드나 패딩은 없습니다. boot 로더(`boot/src/boot.asm`)는 첫 이미지만 RAM으로 복사하고 그 시작 주소로 점프합니다. 그 뒤 이미지는 ROM에 남아 있으므로 첫 프로그램이 직접 찾아 읽어야 합니다(다음 이미지는 앞 이미지의 `8 + 길이` 바이트 뒤에서 시작하고, 길이가 4의 배수가 아니면 정렬되지 않은 주소에 놓입니다). 출력 순서는 `-little`(기본)/`-big`이고, 프로그램 바이트는 그대로 복사하므로 입력 이미지의 순서와 같아야 합니다(다르면 `image 'x' is big-endian, loading little-endian (use -big)`). 헤더가 없거나 길이보다 짧은 파일(`-raw` 출력 등)은 `'x' is not a linked image with a {start, length} header`로 실패합니다.
+  - `-disk`: 위와 같이 만든 출력(`-org` 포함)을 512 바이트 block으로 나누고, 마지막 block은 0으로 채웁니다(출력이 비어도 block 하나). 각 block 앞에 block 번호(0부터, 4 바이트 little-endian, `-big`과 상관없음)를 붙여 `[번호:4][data:512]` 레코드를 이어 씁니다. disk-drive의 `external/file/file.py`가 읽는 `img.bin` 형식입니다.
 - 다른 파일의 이름은 `global`/`extern`으로 참조합니다(8절). 그 밖의 이름은 파일마다 따로라서, 여러 파일에 같은 라벨 이름이 있어도 충돌하지 않습니다.
 
 ## 10. 오류 메시지
