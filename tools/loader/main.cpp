@@ -21,6 +21,7 @@ using CLI = iotools::Terminal::TerminalIO<int>;
 enum LoadFlag {
 	FLAG_OUTPUT,
 	FLAG_ORG,
+	FLAG_DISK,
 	FLAG_BIG,
 	FLAG_LITTLE,
 	FLAG_VERBOSE,
@@ -35,6 +36,7 @@ int main(int argc, char* argv[]) {
 	terminal.setup({
 		{ "-o",      FLAG_OUTPUT,    true,  {}, "output binary (default: a.out)" },
 		{ "-org",    FLAG_ORG,       true,  {}, "number of zero bytes before the first image (default 0)" },
+		{ "-disk",   FLAG_DISK,      false, {}, "write a disk image: 512 byte blocks, each after its 4 byte block number" },
 		{ "-big",    FLAG_BIG,       false, {}, "write the header words big-endian" },
 		{ "-little", FLAG_LITTLE,    false, {}, "write the header words little-endian (default)" },
 		{ "-v",      FLAG_VERBOSE,   false, {}, "print a summary of the load" },
@@ -61,6 +63,7 @@ int main(int argc, char* argv[]) {
 	if (CLI::has(flags, FLAG_BIG) && CLI::has(flags, FLAG_LITTLE))
 		return iotools::Terminal::usageError("-big and -little cannot be used together", terminal.usage());
 	loader::bigEndian = CLI::has(flags, FLAG_BIG);
+	loader::disk = CLI::has(flags, FLAG_DISK);
 
 	std::vector<Image> images;
 	for (auto it = inputFiles.cbegin(); it != inputFiles.cend(); ++it) {
