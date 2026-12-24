@@ -11,7 +11,7 @@
 ;  both handlers log {return PC, int-level}, so the log has 4 words.
 ;  gen[6] = 0x77 before the syscall shows a skipped "set gen[6], 0".
 ;
-;  output : "L<sc> <main> <after> [Q][S]...E<gen5> <gen6> G<log>g<istack> <level> e"
+;  output : "L<sc> <main> <after> [Q][S]...E<gen5> <gen6> G<log>g<stack> <level> e"
 ; =====================================================================
 #include<int.hsm>
 
@@ -61,7 +61,7 @@ post:
     mov gen[1].32B, gen[6].32B
     PHEX()
     DUMPLOG()
-    ldexp gen[1].32B, istack
+    mov gen[1].32B, stack.32B
     PHEX()
     ldexp gen[1].32B, intlevel
     PHEX()

@@ -7,6 +7,7 @@
 ;  lev[b0-3], mask[b4], ker[b7] (2026-11-16 sheet):
 ;    intlevel 0x5698 -> 0x98 (ker 1, mask 1, lev 8)
 ;    inttmplv 0x5687 -> 0x87 (ker 1, mask 0, lev 7)
+;  istack is the other stack bank (the user stack while in kernel).
 ;  ker stays 1 so the later stexp still run in kernel; the two values differ
 ;  so a write that lands in the other register shows up.
 ; =====================================================================

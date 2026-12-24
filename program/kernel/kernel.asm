@@ -468,9 +468,6 @@ handlePanic:
 ; arg0(ret):    syscall id
 ; arg1-4:       syscall argument
 handleSycall:
-    mov gen[22].32B, stack.32B
-    ldexp stack.32B, istack
-    push gen[22].32B
     ldexp gen[22].32B inttmplv
     push gen[22].32B
     push flag.32Bz
@@ -496,9 +493,6 @@ handleSycall:
     pop flag.32B
     pop gen[22].32B
     stexp gen[22].32B, inttmplv
-    pop gen[22].32B
-    mov 
-    mov stack.
     iret
 
 handlePageF:

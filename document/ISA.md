@@ -72,7 +72,7 @@
 #### 스택
 
 - `stack`은 아래로 자라고 4바이트 정렬을 유지합니다. `push`는 `stack -= 4; mem[stack] = v`입니다. `push`/`pop`은 mode와 상관없이 항상 4바이트씩 움직입니다(5절 `push` / `pop`의 stack 이동량).
-- red zone은 없습니다. ISR은 `istack`을 쓰므로 인터럽트가 사용자 `stack` 아래를 덮어쓰지는 않습니다. 그래도 지금은 `stack` 아래 메모리에 값을 두지 않는 것을 규칙으로 합니다.
+- red zone은 없습니다. `stack`은 mode별 bank이고 인터럽트는 kernel bank에 push하므로(2.2절) 사용자 `stack` 아래를 덮어쓰지는 않습니다. kernel 코드에서는 kernel에서 걸린 인터럽트가 현재 `stack` 아래에 PC를 쓰므로, `stack` 아래 메모리에 값을 두지 않는 것을 규칙으로 합니다.
 - `sbp`는 frame pointer입니다. 쓰지 않는 함수는 보존만 하면 됩니다.
 
 #### 특수 용도 레지스터
@@ -84,10 +84,10 @@
   - 임시값이 둘 필요한 pseudo-op(예: 32비트 상수를 먼 주소에 store)은 만들지 않습니다. 그런 경우는 t 레지스터로 직접 풀어 씁니다.
   - 지금은 pseudo-instruction도 veneer도 없어서 예약만 되어 있습니다.
 - **`kt0` / `kt1`** (`gen[22]`, `gen[23]`): 커널 임시 레지스터입니다. 사용자 레지스터를 저장하기 전에 커널이 덮어쓸 수 있는 레지스터는 이 둘뿐입니다.
-  - `kt0`: ISR 진입 때 이전 `stack`을 보관합니다(2.2절). 프로토콜은 `kt0` 하나로 끝납니다.
-  - `kt1`: `kt0`이 `stack`을 들고 있는 동안 쓰는 두 번째 임시 레지스터입니다. 문맥 교환의 TCB base, syscall 핸들러 주소를 읽어 분배할 때, push/pop 없는 짧은 ISR에 씁니다.
+  - `stack`이 mode별 bank가 되면서(2026-12-25, 2.2절) ISR은 진입하자마자 kernel `stack`에 push할 수 있습니다. 예전처럼 `kt0`에 이전 `stack`을 보관하는 과정은 없어졌습니다.
+  - 쓰는 곳: 문맥 교환의 TCB base, syscall 핸들러 주소를 읽어 분배할 때, push/pop 없는 짧은 ISR.
   - 사용자 코드에서는 늘 쓰레기 값입니다.
-  - 커널은 사용자 모드로 돌아가기 전에 `kt1`을 0으로 지웁니다(커널 값 유출 방지). `kt0`에는 사용자 자신의 `stack`이 들어 있으므로 지우지 않아도 됩니다.
+  - 커널은 사용자 모드로 돌아가기 전에 `kt0`/`kt1`을 0으로 지웁니다(커널 값 유출 방지).
   - 인터럽트를 다시 허용(mask = 0)하기 전에 `kt0`/`kt1`을 다 쓰거나 저장합니다.
 - **`addr`** (`gen[24]`): 주소 base 전용 레지스터이며 보존됩니다. base는 아무 레지스터나 될 수 있고(`ld`/`st` opcode 하위 5비트), base 하나로는 64KB 창 하나에만 닿습니다. IO(`0xFF000000`)나 디스플레이(`0xFF010000`) base는 함수 안에서 만들어 쓰면 됩니다(`IO_LDBASE`, 2명령).
 - **`zero` / `one` / `full`**: 0, 1, `0xFFFFFFFF`는 레지스터에 담지 말고 이 상수 레지스터를 씁니다.
@@ -125,7 +125,7 @@
 | id | 이름 |
 |---|---|
 | ex-0 | `cpu-id` |
-| ex-1 | `istack` |
+| ex-1 | `istack` (다른 mode의 `stack` bank, 2.2절) |
 | ex-2 | `int-level` |
 | ex-3 | `int-tmplv` |
 | ex-4 | `p-base` |
@@ -134,6 +134,7 @@
 
 - 시트가 2026-10-25에 ex-0부터로 번호를 바꿨습니다. 어셈블러 id(0~5)와 같습니다.
 - 2026-11-16 시트에서 `panic-vec`을 없애고 `int-tmplv`(ex-3)를 추가했습니다. `istack`은 ex-1, `int-level`은 ex-2로 옮겨졌습니다.
+- 2026-12-25부터 `istack`은 따로 있는 레지스터가 아니라 **현재가 아닌 mode의 `stack` bank**입니다. kernel에서 `ldexp`/`stexp istack`은 user `stack`을 읽고 씁니다. user에서는 kernel 명령이라 privilege fault입니다(2.2절).
 - `int-level`은 `lev`(bit 3:0), `mask`(bit 4), `ker`(bit 7)입니다(2026-11-16 시트). bit 6:5는 저장되지 않습니다(회로 확인: `stexp` 0x5698 → `ldexp` 0x98). `ker`는 이름으로 보아 mode 비트(1 = kernel)입니다. 시트에 따로 설명은 없습니다.
 - `int-tmplv`는 같은 형식의 사본입니다. 진입할 때 `int-tmplv = int-level`, `iret`에서 `int-level = int-tmplv`입니다(2.2절).
 
@@ -141,12 +142,15 @@
 
 2026-10-25 결정. `todo.txt`의 "interrupt interface"와 `todo.md`의 "인터럽트 처리 흐름"을 정리한 것입니다.
 
-> **2026-11-16 시트 변경을 일부만 반영함.** 복귀 level과 mode는 IPU 내부 스택이 아니라 `int-tmplv`로 저장합니다(진입: `int-tmplv = int-level`, `iret`: `int-level = int-tmplv`). `int-level`에 `ker`(bit 7)가 생겼고 `panic-vec`은 없어졌습니다. 아래 "복귀 level과 mode", 진입, `iret`, "미정"은 이에 맞춰 고쳤습니다. 중첩할 때 `int-tmplv` 저장 순서와 ISR 예제는 아직 옛 설계 기준입니다(`todo.md` "ISA 시트 동기화").
+> **2026-11-16 시트 변경을 일부만 반영함.** 복귀 level과 mode는 IPU 내부 스택이 아니라 `int-tmplv`로 저장합니다(진입: `int-tmplv = int-level`, `iret`: `int-level = int-tmplv`). `int-level`에 `ker`(bit 7)가 생겼고 `panic-vec`은 없어졌습니다. 아래 "복귀 level과 mode", 진입, `iret`, "미정"은 이에 맞춰 고쳤습니다.
+>
+> **2026-12-25 stack bank.** `stack`을 mode(`ker`)별 bank로 나눴고, `istack`은 다른 bank입니다. 진입은 들어갈 level의 bank에 PC를 push하고, `iret`은 현재 bank에서 pop합니다. 아래 기본 구조, 진입, ISR 소프트웨어, `iret`을 이에 맞춰 고쳤습니다. 시트(`ISA-32.xlsx`)에는 아직 반영되지 않았습니다.
 
 ### 기본 구조
 
-- user와 kernel은 일반 레지스터(`stack` 포함)를 함께 씁니다. 다른 것은 권한(mode)뿐입니다. 모든 인터럽트 핸들러는 kernel에서 돕니다.
-- `istack`은 인터럽트가 값을 push하는 임시 스택입니다. kernel 스택과 다르며, 문맥 교환의 임시 스택으로도 씁니다.
+- user와 kernel은 `stack`을 뺀 일반 레지스터를 함께 씁니다. 모든 인터럽트 핸들러는 kernel에서 돕니다.
+- **`stack`은 mode별 bank입니다** (2026-12-25). `int-level`의 `ker`가 bank를 고릅니다(0 = user, 1 = kernel). 각 bank는 speculative 값과 architectural 값을 따로 가집니다(regFile `SC` 4개).
+- **`istack`(ex-1)은 현재가 아닌 bank입니다.** kernel에서 `ldexp`/`stexp istack`으로 user `stack`을 읽고 씁니다. 문맥 교환에서 user 태스크의 `stack`을 바꿀 때 씁니다.
 - `syscall`도 인터럽트와 같은 경로로 처리합니다.
 - 커널이 사용자 레지스터를 저장하기 전에 쓸 수 있는 레지스터는 `kt0`/`kt1`뿐입니다. 핵심 규칙입니다.
 
@@ -157,7 +161,7 @@
   - mask = 1이면 현재 값이 16 이상이므로 모든 요청이 막힙니다.
   - mask = 0이면 현재보다 높은 레벨만 들어옵니다. 같은 레벨끼리는 중첩되지 않습니다.
   - level 0은 일반 실행 레벨입니다. 수락될 수 있는 인터럽트 레벨은 1–15입니다.
-- 진입하면 하드웨어가 mask = 1로 만듭니다. 그래서 ISR이 `kt0`에 `stack`을 저장하기 전에는 중첩되지 않습니다. 중첩을 허용하려면 ISR이 `stexp stack, istack`을 한 뒤 mask를 0으로 내립니다.
+- 진입하면 하드웨어가 mask = 1로 만듭니다. 중첩을 허용하려면 ISR이 `int-tmplv`를 저장한 뒤 mask를 0으로 내립니다. 중첩된 진입은 kernel에서 걸리므로 현재 kernel `stack`(ISR이 push한 값 아래)에 PC를 push합니다. `stack`을 따로 맞출 필요는 없습니다.
 
 ### 복귀 level과 mode는 `int-tmplv`에 저장 (2026-11-16 시트)
 
@@ -209,44 +213,45 @@
 ### 진입 (하드웨어, commit 경계)
 
 ```
-int-tmplv = int-level; level = 요청 level; mask = 1; ker = 1
-CPU: istack -= 4; mem[istack] = 복귀 PC; PC = int_vec[n]
+int-tmplv = int-level; level = 요청 level; mask = 1; ker = int_pri의 ker
+CPU: stack[새 ker] -= 4; mem[stack[새 ker]] = 복귀 PC; PC = int_vec[n]
 ```
 
+- push하는 bank는 **들어갈 level의 bank**입니다. 핸들러가 kernel이면(보통) user에서 걸려도 kernel `stack`에 push하고, kernel에서 걸리면 현재 `stack`에 push합니다. 회로는 진입 사이클에 bank 선택을 바뀔 level(`ILV_i`의 `ker`)로 돌립니다(`SC_BM`).
+- 줄인 `stack`은 speculative 값과 architectural 값에 함께 씁니다. 진입 flush가 speculative 값을 architectural 값으로 되돌리기 때문입니다.
 - 하드웨어가 메모리에 쓰는 것은 PC 1 word뿐입니다(store queue에 1회 적재).
 - 복귀 PC는 외부 인터럽트라면 아직 commit되지 않은 첫 명령, `syscall`이라면 다음 명령입니다.
 
 ### ISR 소프트웨어
 
 ```asm
-    mov   kt0, stack           ; 이전 stack (user 또는 바깥 ISR)
-    ldexp stack, istack        ; stack = istack (PC 저장 칸)
-    push  kt0
+    ; stack = kernel stack, mem[stack] = 복귀 PC
     push  flag
     push  ...                  ; 쓸 레지스터 (at 포함)
-    stexp stack, istack        ; 중첩 전 필수: istack을 현재 위치로
-    ; (필요하면 mask = 0으로 중첩 허용)
+    ; (중첩을 허용할 때: ldexp kt0, inttmplv ; push kt0 ; mask = 0)
     ; ... 처리 ...
-    ; (mask = 1)
+    ; (mask = 1 ; pop kt0 ; stexp kt0, inttmplv)
     pop   ...
     pop   flag
-    pop   kt0
-    stexp stack, istack        ; istack = PC 저장 칸
-    mov   stack, kt0           ; 이전 stack 복원
-    set   kt1.32B, 0           ; user로 돌아갈 때
+    set   kt0.32B, 0           ; user로 돌아갈 때
+    set   kt1.32B, 0
     iret
 ```
 
 - `mov`, `ldexp`/`stexp`, `push`/`pop`은 flag를 바꾸지 않습니다. 그래서 첫 `cmp`나 ALU 명령보다 앞이면 `push flag`의 위치는 어디든 됩니다.
-- `stexp stack, istack`은 중첩을 허용하기 전에 반드시 합니다. 소프트웨어 push는 `stack`만 줄이고 `istack`은 그대로 둡니다. 그 상태에서 중첩이 일어나면 하드웨어가 `istack - 4`에 PC를 써서 바깥 ISR이 저장한 값을 덮어씁니다.
-- 중첩된 ISR도 같은 순서를 씁니다. 그때 `kt0`은 바깥 ISR의 stack이고, `stack`은 `istack`이 되어 결과적으로 아무 영향이 없습니다.
+- user에서 들어왔으면 user `stack`은 그대로 남아 있고, 핸들러는 `ldexp istack`으로 읽을 수 있습니다. syscall이 user stack에 있는 인자를 읽을 때 씁니다.
+- 문맥 교환은 `stexp istack`으로 돌아갈 user 태스크의 `stack`을 넣고, kernel `stack`의 복귀 PC 칸과 `int-tmplv`를 바꾼 뒤 `iret`합니다.
+- 예전(2026-12-24까지)에는 `stack`이 하나였고 `istack`이 따로 있었습니다. 그래서 ISR이 `mov kt0, stack` / `ldexp stack, istack`으로 바꿔 쓰고, 중첩 전에 `stexp stack, istack`을 해야 했습니다.
 
 ### `iret` (직렬화 명령)
 
 ```
-PC = mem[istack]; istack += 4
-int-level = int-tmplv        ; level, mask, mode(ker) 복원
+PC = mem[stack]; stack += 4  ; 현재 bank (kernel)
+int-level = int-tmplv        ; level, mask, mode(ker) 복원 → bank 전환
 ```
+
+- `stack += 4`는 issue 때 speculative 값에 쓰고, architectural 값은 ROB-SC로 commit 때 씁니다. level 복원은 `iret`이 commit될 때 합니다(trap 엔트리가 유효하고 종류가 `iret`일 때). 같은 commit에서 SC 쓰기가 먼저 반영되므로 `stack += 4`는 kernel bank에 들어갑니다.
+- 그 뒤의 명령은 level이 복원된 다음에 실행되어야 user bank를 씁니다(dsim `int_bank`, 2026-12-25 확인).
 
 - 권한을 바꾸므로 commit에 도달할 때까지 기다립니다. 추측 실행하지 않습니다.
 - 새 PC에서 fetch를 다시 시작합니다. 동작은 오분기 flush와 같습니다.
@@ -404,7 +409,7 @@ ALU 명령(`add`–`testi`, op 00–19)은 모두 bit 00–05를 씁니다. 명�
 |---|---|---|---|---|---|
 | 75 | `halt` | u.u | | | CPU 정지 |
 | 76 | `syscall` | u.u | | | 시스템 콜 트랩. **user 명령** (2026-11-16, 1절) |
-| 77 | `iret` | u.u | | | PC = mem[istack], istack += 4, `int-level` = `int-tmplv`(level, mask, mode 복원, 2.2절) |
+| 77 | `iret` | u.u | | | PC = mem[stack], stack += 4(현재 bank), `int-level` = `int-tmplv`(level, mask, mode 복원, 2.2절) |
 | 78 | `interld` | dest | u.u | md\|id | md=0: dest = int_vec[id], md=1: dest = int_pri[id] |
 | 79 | `interst` | base | imm (0~255) | md\|id | md=0: int_vec[id] = base + imm, md=1: int_pri[id] = base + imm |
 | 7A | `ldexp` | dest | u.u | id (EXT) | dest = ext[id] |
@@ -490,7 +495,7 @@ kernel이 user 주소를 user mode의 base-limit으로 계산합니다. 메모�
 | `rol` / `ror` | *rollleft* / *rollright* | 확인함(2026-11-05, dsim `program/test/rotate.asm`): 보통의 32비트 회전, 회전량은 mod 32(32 = 0, 36 = 4). 에뮬레이터도 같게 추가 |
 | ABI 별칭 | `lret` / `hret` (`gen[0]`/`gen[1]`), `at` / `kt0` / `kt1` / `addr` (`gen[21]`–`gen[24]`) | 없음. `gen[n]`으로 써야 함. 추가하려면 lexer 키워드라 cache version을 올리고, 기존 프로그램의 라벨·`#define`과 겹치는지 확인 필요 |
 | pseudo-instruction, 링커 veneer | `at` 예약 | 없음. 링커는 정해진 필드에 재배치 값만 패치함 |
-| `iret` | `istack` 기준 (2.2절) | 인코딩만 있음(77). 에뮬레이터는 인터럽트 명령을 지원하지 않음 |
+| `iret` | 현재 `stack` bank 기준 (2.2절) | 인코딩만 있음(77). 에뮬레이터는 인터럽트 명령을 지원하지 않음 |
 
 ## 7. 메모리 맵 (2026-12-19 시트)
 

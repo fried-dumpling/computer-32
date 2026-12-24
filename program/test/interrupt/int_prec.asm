@@ -5,10 +5,10 @@
 ;  2 halves apart) and checks each run:
 ;    - the handler runs to the end ('i')
 ;    - the printed dots, gen[5] and the return PC describe one commit point
-;    - the return PC is in mem[ISTACK-4], istack = ISTACK-4, mem[ISTACK] kept
+;    - the return PC is in mem[ISTACK-4], stack = ISTACK-4, mem[ISTACK] kept
 ;    - int-level in the handler = {mask 1, level 1} = 0x11
 ;
-;  output : "L<loop> S....I<gen5> <istack> <m-4> <m> <level> i"
+;  output : "L<loop> S....I<gen5> <stack> <m-4> <m> <level> i"
 ;           "L<loop> S....(200 dots)E" without an interrupt
 ; =====================================================================
 #include<int.hsm>

@@ -3,9 +3,9 @@
 ;
 ;  the handler leaves gen[1], gen[5], gen[18], gen[20] and the flags alone, so
 ;  the loop must finish as if nothing happened: 60 dots in all and gen[5] = 60.
-;  ISA.md 2.2: iret restores istack (= ISTACK) and int-level (mask 0, level 0).
+;  ISA.md 2.2: iret restores the kernel stack (= ISTACK) and int-level (mask 0, level 0).
 ;
-;  output : "L<loop> S..I i..E<gen5> <istack> <int-level> e"
+;  output : "L<loop> S..I i..E<gen5> <stack> <int-level> e"
 ; =====================================================================
 #include<int.hsm>
 
@@ -36,7 +36,7 @@ loop:
     PUTC('E')
     mov gen[1].32B, gen[5].32B
     PHEX()
-    ldexp gen[1].32B, istack
+    mov gen[1].32B, stack.32B
     PHEX()
     ldexp gen[1].32B, intlevel
     PHEX()

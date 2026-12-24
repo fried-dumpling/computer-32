@@ -13,7 +13,7 @@
 ;  return PC on the wrong path, or wrong-path results in the registers, fail.
 ;  it also reports the runs where Fl_INT and Fl_JPU are high in the same half.
 ;
-;  output : "L<loop> SI<gen5> <gen6> <gen7> <istack> <m-4> <m> <level> i"
+;  output : "L<loop> SI<gen5> <gen6> <gen7> <stack> <m-4> <m> <level> i"
 ; =====================================================================
 #include<int.hsm>
 

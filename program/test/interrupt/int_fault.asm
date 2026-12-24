@@ -3,11 +3,12 @@
 ;
 ;  main sets pbase = 0, plimit = 0x5000 and enters user mode with iret.
 ;  each user case raises one fault; the handler prints a mark, logs
-;  {0xF3 | 0xF4, R, int-level, int-tmplv, istack}, sets the return PC
+;  {0xF3 | 0xF4, R, int-level, int-tmplv, stack}, sets the return PC
 ;  to gen[9] (the case's r<n>, set by the user code before it) and irets to user.
 ;    c1  ld   0x6000 (above plimit)       -> page fault 'P', R = c1
 ;    c2  st   0x6000                      -> 'P', R = c2
 ;    c3  stexp istack (kernel instr.)     -> privilege fault 'V', R = c3
+;        (in user istack is the kernel bank: the logged stack shows it kept)
 ;    c4  jmp  0x6000 (fetch above plimit) -> 'P', R = 0x6000
 ;    c5  iret (kernel instr.)             -> 'V', R = c5
 ;    c6  st   terminal 0xFF00000C         -> 'P', R = c6
@@ -49,9 +50,8 @@
     LOGRET()
     LOGEXT(intlevel)
     LOGEXT(inttmplv)
-    LOGEXT(istack)
-    ldexp gen[22].32B, istack
-    st.gen[22] gen[9].32B, 0            ; resume the user code at gen[9]
+    LOGREG(stack.32B)
+    st.stack gen[9].32B, 0              ; resume the user code at gen[9]
     iret
 #end
 
@@ -88,8 +88,7 @@ main:
     PADDR(c6)
     set gen[1].32B, FSTART
     st.zero gen[1].32B, ISTACK-4
-    set gen[1].32B, ISTACK-4
-    stexp gen[1].32B, istack
+    set stack.32B, ISTACK-4             ; iret pops the return PC from the kernel stack
     stexp zero.32B, inttmplv
     PUTC('K')
     iret

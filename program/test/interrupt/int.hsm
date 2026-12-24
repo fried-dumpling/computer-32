@@ -7,6 +7,13 @@
 ;  a program that takes it calls INTVEC() so that int_vec[IRQ] = handler
 ;  and int_pri[IRQ] = IRQ_LEV. the handler is still at address 8 (jmp main ;
 ;  nop ; handler), the layout from the old bench that drove INT_vec = 8.
+;
+;  stack banks (ISA.md 2.2, 2026-12-25): stack is banked by int-level ker,
+;  istack (ex-1) is the other bank (in kernel: the user stack). an entry
+;  pushes the return PC on the stack of the level it enters (kernel), iret
+;  pops it from the current stack. the tests run in kernel, so the return PC
+;  lands on the kernel stack: INITIST puts the kernel stack at ISTACK and
+;  the user bank at USTACK.
 ; =====================================================================
 #ifndef INT_HSM
 #define INT_HSM 1
@@ -17,7 +24,8 @@
 
 #define IO_BASE 0xFF000000
 #define TERM_OUT 12
-#define ISTACK 0x2000           ; istack before the interrupt
+#define ISTACK 0x2000           ; kernel stack before the interrupt (the return PC goes to ISTACK-4)
+#define USTACK 0x1800           ; user bank (istack seen from kernel)
 #define SENT 0x5A5A5A5A         ; words around ISTACK start as this
 
 #macro LSET 2
@@ -71,14 +79,16 @@
     stexp gen[20].32B, intlevel
 #end
 
-; istack = ISTACK, with SENT in the words around it. the return PC must
-; land in ISTACK-4 and nothing else may change (ISA.md 2.2)
+; kernel stack = ISTACK, with SENT in the words around it. the return PC
+; must land in ISTACK-4 and nothing else may change (ISA.md 2.2). user
+; bank (istack) = USTACK
 #macro INITIST 0
     LSET(gen[1], SENT)
     st.zero gen[1].32B, ISTACK-8
     st.zero gen[1].32B, ISTACK-4
     st.zero gen[1].32B, ISTACK
-    set gen[1].32B, ISTACK
+    set stack.32B, ISTACK
+    set gen[1].32B, USTACK
     stexp gen[1].32B, istack
 #end
 
@@ -89,9 +99,9 @@
     interst zero.32B, PKER + IRQ_LEV, pri | IRQ
 #end
 
-; print "<istack> <mem[ISTACK-4]> <mem[ISTACK]> <int-level> "
+; print "<stack> <mem[ISTACK-4]> <mem[ISTACK]> <int-level> "
 #macro DUMPINT 0
-    ldexp gen[1].32B, istack
+    mov gen[1].32B, stack.32B
     PHEX()
     ld.zero gen[1].32B, ISTACK-4
     PHEX()
@@ -133,10 +143,9 @@
     st.zero gen[23].32B, LOGP
 #end
 
-; append mem[istack] (the return PC right after entry)
+; append mem[stack] (the return PC right after entry)
 #macro LOGRET 0
-    ldexp gen[22].32B, istack
-    ld.gen[22] gen[22].32B, 0
+    ld.stack gen[22].32B, 0
     LOGK()
 #end
 

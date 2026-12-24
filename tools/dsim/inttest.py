@@ -4,7 +4,7 @@
   python tools/dsim/inttest.py [-j N] [-seeds 1,2,3] [-nobuild] [-snap] [-full] [-nolimit] [-stall N]
                                [-oneshot] [group...]
   group : ext prec sled misp flc iret iret2 sys sysprev sysirq nest wpsys sysmem user sys0 tbl fault align getabs
-          (default all). Output: program/build/dsim/int/
+          bank (default all). Output: program/build/dsim/int/
 
 The emulator has no interrupts, so each item is compared with values from ISA.md 2.2, not
 with the emulator. An item in XFAIL is expected to fail today: it prints XFAIL while it
@@ -15,6 +15,11 @@ An interrupt is a 2-half pulse on IPU line IRQ (top-level In "I-in"). The progra
 int_vec[IRQ] = handler and int_pri[IRQ] = 1 with INTVEC() (program/test/interrupt/int.hsm).
 The pulse half H is never fixed: each program first runs without a pulse, and H is taken
 from the half where PC reaches the program's loop (it prints the address as L<hex>).
+
+Stack banks (ISA.md 2.2, 2026-12-25): stack is banked by int-level ker, istack is the other bank,
+an entry pushes the return PC on the stack of the level it enters and iret pops it from the current
+stack. The programs run in kernel with the kernel stack at ISTACK (INITIST), so "stack" in the items
+below is the kernel stack (what was istack before) and the return PC is still at ISTACK-4.
 """
 import argparse
 import os
@@ -43,7 +48,7 @@ JAR = os.environ.get("DIGITAL_JAR", "D:/Users/taeh5/Digital/Digital 0.31/Digital
 IRQ = 3                     # must match int.hsm
 IRQ2 = 4                    # int.hsm IRQ2 (nested tests)
 PULSE = 2                   # halves I-in bit IRQ stays high (the IPU latches a 1-half pulse)
-ISTACK, SENT = 0x2000, 0x5A5A5A5A
+ISTACK, USTACK, SENT = 0x2000, 0x1800, 0x5A5A5A5A     # int.hsm: kernel stack, user bank (istack), sentinel
 MAX_HALF = 400000
 STALL = 2000                # -Dstall: PC unchanged this many halves = stop (the programs end in jmp $). the
                             # longest PC gap in a normal run was 36 halves (11-19); it was 6000 before
@@ -57,7 +62,7 @@ START = "6:R=0;10:S=1;16:S=0"
 TAP = "cpu-32.dig:PCS=PC,com1,com2,INT_req=INT_req"
 
 PROGRAMS = ["ext", "prec", "sled", "misp", "flc", "iret", "iret2", "iretpre", "sys", "sysprev", "sysirq",
-            "nest", "wpsys", "sysmem", "user", "sys0", "tbl", "fault", "align", "getabs"]
+            "nest", "wpsys", "sysmem", "user", "sys0", "tbl", "fault", "align", "getabs", "bank"]
 # programs that are also built as variants: image int_<name>_<tag> from a wrapper in OUT
 # that #defines the given line and includes the program (dasm has no -D)
 VARIANTS = {"sysprev": {f"p{n}": f"NPAD {n}" for n in range(24)},
@@ -141,14 +146,14 @@ def at_string(pulses):
     return ";".join(parts)
 
 
-def sim(name, seed=1, h=None, cols=None, tag=None, pulses=None):
+def sim(name, seed=1, h=None, cols=None, tag=None, pulses=None, idle=20000):
     """One run. h = half of the IRQ rising edge (None: no pulse). pulses = [(half, bit), ...]
     for more than one pulse (h is then only used in the tag)."""
     if pulses is None:
         pulses = [] if h is None else [(h, IRQ)]
     tag = tag or f"{name}-z{seed}-" + ("none" if not pulses else "-".join(f"{p}b{b}" for p, b in pulses))
     at = at_string(pulses)
-    opts = ["-Ddip=", f"-Dzseed={seed}", f"-Drom={OUT / f'int_{name}.bin'}", f"-Dstall={STALL}", "-Didle=20000",
+    opts = ["-Ddip=", f"-Dzseed={seed}", f"-Drom={OUT / f'int_{name}.bin'}", f"-Dstall={STALL}", f"-Didle={idle}",
             "-Dset=S=0,R=1,B_used=0,I-in=0", f"-Dat={at}", f"-Dtap={TAP}"]
     if LIMITS:      # a restart loop or a handler entered over and over: stop early instead of at MAX_HALF
         opts += [f"-DmaxOut={MAX_OUT}", f"-DmaxRepeat={MAX_REPEAT}", "-DlimitSkip=."]
@@ -353,7 +358,7 @@ def t_ext(rep, pool, a):
     m = re.match(HEX * 7 + "E", r.text)
     got = [hx(x) for x in m.groups()] if m else None
     detail = f"output {r.text!r}"
-    rep.item("1a", "stexp/ldexp: istack, intlevel and inttmplv (lev b0-3, mask b4, ker b7), cpuid stable",
+    rep.item("1a", "stexp/ldexp: istack (other bank), intlevel and inttmplv (lev b0-3, mask b4, ker b7), cpuid stable",
              bool(m) and got[2:5] == [0x12345670, 0x98, 0x87] and got[0] == got[1], detail)
     rep.item("1b", "stexp/ldexp: pbase plimit", bool(m) and got[5:] == [0x12340000, 0x12345000], detail)
 
@@ -395,7 +400,7 @@ def t_prec(rep, pool, a):
     rep.item("3c", "same, also accepting return PC + 4 (shows real errors while item 5 is open)",
              (not bad) if done else None, brief(bad, 3))
     bad = [r.where() for r, f in done if not (f["ist"] == ISTACK - 4 and f["m4"] != SENT and f["m0"] == SENT)]
-    rep.item("4", "push: istack -= 4, mem[istack] = return PC, mem[old istack] kept", (not bad) if done else None,
+    rep.item("4", "push: kernel stack -= 4, mem[stack] = return PC, mem[old stack] kept", (not bad) if done else None,
              f"{len(bad)}/{len(done)} wrong: " + brief(bad) if bad else f"{len(done)} runs")
     bad = [f"{r.where()} level={f['lv']:#x}" for r, f in done if f["lv"] != 0x91]
     rep.item("13", "int-level in the handler = {ker 1, mask 1, level 1} = 0x91", (not bad) if done else None,
@@ -508,7 +513,7 @@ def t_iret(rep, pool, a):
     rep.item("7a", "iret: the program goes on, 60 dots and gen[5] = 60", (not bad) if entered else None,
              f"{len(entered)} entered, {len(bad)} wrong: " + brief(bad, 3) if bad else f"{len(entered)} runs")
     wrong = [r.where() for r, ist, _ in resumed if ist != ISTACK]
-    rep.item("7b", "iret: istack back to ISTACK", (not wrong) if resumed else None, brief(wrong))
+    rep.item("7b", "iret: kernel stack back to ISTACK", (not wrong) if resumed else None, brief(wrong))
     wrong = [r.where() for r, _, lv in resumed if lv != 0x80]
     rep.item("7c", "iret: int-level back to 0x80 (INIT)", (not wrong) if resumed else None, brief(wrong))
 
@@ -558,12 +563,12 @@ def t_sysprev(rep, pool, a):
             if got != w:
                 bad.add(f"{i} {SYSPREV[i]}: R={'-' if got is None else hex(got)} want {w:#x}")
         m = re.search(r"g" + HEX * 3 + "e", r.text)
-        ist, sp = (hx(m.group(2)), hx(m.group(3))) if m else (None, None)
-        if (ist, sp) != (ISTACK, 0x3000):
-            stk.append(f"NPAD {n} istack={ist if ist is None else hex(ist)} stack={sp if sp is None else hex(sp)}")
+        sp, ist = (hx(m.group(2)), hx(m.group(3))) if m else (None, None)
+        if (sp, ist) != (ISTACK, USTACK):
+            stk.append(f"NPAD {n} stack={sp if sp is None else hex(sp)} istack={ist if ist is None else hex(ist)}")
     rep.item("14a", f"syscall return PC = next word ({len(want)} cases, {len(done)} boot lengths)",
              not bad, brief(sorted(bad, key=lambda s: int(s.split()[0])), 4))
-    rep.item("14d", "syscall + iret: istack and stack back at the end (ISTACK, 0x3000)", not stk, brief(stk, 3))
+    rep.item("14d", "syscall + iret: kernel stack and user bank (istack) back at the end (ISTACK, USTACK)", not stk, brief(stk, 3))
 
 
 def t_iretpre(rep, pool, a):
@@ -634,7 +639,7 @@ def t_sysirq(rep, pool, a):
         elif seq == "SQ" and rq < after:
             why = f"SQ IRQ R={rq:#x} before after (nested in the syscall handler?)"
         elif (g5, g6, ist, lv5(lv)) != (6, 60, ISTACK, 0):
-            why = f"gen5={g5} gen6={g6} istack={ist:#x} level={lv:#x}"
+            why = f"gen5={g5} gen6={g6} stack={ist:#x} level={lv:#x}"
         if log[1 if seq[0] == "Q" else 3] != 0x91:
             levels.append(r.where())
         if why:
@@ -688,7 +693,7 @@ def t_nest(rep, pool, a):
         dots = r.text.count(".")
         why = None
         if (g5, dots, ist, lv5(lv)) != (60, 60, ISTACK, 0):
-            why = f"gen5={g5} dots={dots} istack={ist:#x} level={lv:#x}"
+            why = f"gen5={g5} dots={dots} stack={ist:#x} level={lv:#x}"
         elif seq == "ABbz" and len(log) == 6:
             rhi, lvhi, tmphi, tmplo = log[2], log[3], log[4], log[5]
             if not open_ <= rhi <= close:
@@ -712,7 +717,7 @@ def t_nest(rep, pool, a):
     rep.item("16a", f"nested IRQ: both handlers run and main finishes ({len(runs)} runs)", not stalled,
              f"{len(stalled)} stalled: " + brief(stalled, 4) if stalled else "")
     rep.item("16b", "nested IRQ: high enters only while the low handler has mask 0 (else after its iret), "
-             "levels 0x12 / tmplv 0x01, int-tmplv restored, istack and int-level back",
+             "levels 0x12 / tmplv 0x01, int-tmplv restored, stack and int-level back",
              not wrong if runs else None,
              f"{len(wrong)} wrong: " + brief(wrong, 3) if wrong else ", ".join(f"{k}: {v}" for k, v in kinds.items()))
 
@@ -755,13 +760,13 @@ def t_iret2(rep, pool, a):
         if n not in want or len(log) != n:
             wrong.append(f"{where} {n} entries (want {'/'.join(map(str, want))})")
         elif (g5, r.text.count("."), ist, lv5(lv)) != (60, 60, ISTACK, 0):
-            wrong.append(f"{where} gen5={g5} istack={ist:#x} level={lv:#x}")
+            wrong.append(f"{where} gen5={g5} stack={ist:#x} level={lv:#x}")
         elif min(log) < info[r.seed]:
             wrong.append(f"{where} R={log[0]:#x},{log[1]:#x} (one is in the handler)")
     rep.item("17a", f"2nd IRQ around iret: the program finishes ({len(runs)} runs)", not stalled,
              f"{len(stalled)} stalled: " + brief(stalled, 4) if stalled else "")
     rep.item("17b", "2nd IRQ around iret: 2 entries (1 or 2 if the pulse comes while I-act|I-acp), both return PCs "
-             "in main, istack and int-level back, gen5 = 60",
+             "in main, stack and int-level back, gen5 = 60",
              not wrong if runs else None,
              (f"{len(wrong)} wrong: " + brief(wrong, 3) if wrong else "") + f" ({ignored} pulses during act|acp)")
 
@@ -815,13 +820,15 @@ def t_user(rep, pool, a):
         u1, u2 = (hx(m.group(1)), hx(m.group(2))) if m else (None, None)
         det.append(f"z{r.seed} {r.text[r.text.find('K'):r.text.find('E')]!r} log " + " ".join(f"{x:x}" for x in log))
         # user code makes no memory access (the MMU keeps user mode off the terminal): it puts a mark
-        # in gen[7] and calls syscall, sysh prints "S<mark>" and logs {R, int-level, int-tmplv, istack}.
-        # the 2nd syscall ('w') proves the iret went back to user
-        ok_a.append(len(log) == 8 and log[0] == u1 and log[4] == u2 and "KSUSwE" in r.text)
+        # in gen[7] and calls syscall, sysh prints "S<mark>" and logs {R, int-level, int-tmplv, stack}.
+        # the 2nd syscall ('w') proves the iret went back to user; both entries push on the kernel stack
+        ok_a.append(len(log) == 8 and log[0] == u1 and log[4] == u2 and "KSUSwE" in r.text
+                    and log[3] == log[7] == ISTACK - 4)
         ok_b.append(len(log) == 8 and all(log[k] & 0x80 == 0x80 and log[k + 1] & 0x80 == 0 for k in (1, 5)))
-    rep.item("20a", "user mode: syscall from user enters (R = next word) and returns to user", all(ok_a), det[0])
+    rep.item("20a", "user mode: syscall from user enters (R = next word, pushed at ISTACK-4 on the kernel stack) "
+             "and returns to user", all(ok_a), det[0])
     rep.item("20b", "user mode: in the handler int-level ker = 1, int-tmplv ker = 0", all(ok_b), det[0])
-    # a user stexp (the old 20c) is tested by 23c: privilege fault id 4, R = the stexp, istack not written
+    # a user stexp (the old 20c) is tested by 23c: privilege fault id 4, R = the stexp, kernel stack not written
 
 
 def t_sys0(rep, pool, a):
@@ -839,7 +846,7 @@ def t_sys0(rep, pool, a):
 
 def t_fault(rep, pool, a):
     """int_fault: user faults. page fault id 3 'P', privilege fault id 4 'V'; each handler logs
-    {0xF3|0xF4, R, int-level, int-tmplv, istack} and irets to the next case. one variant per case
+    {0xF3|0xF4, R, int-level, int-tmplv, stack} and irets to the next case. one variant per case
     (int_fault_s<n>: only that case, then the syscall), the wrong-path block alone (_wp) and the full run."""
     names = ["full", "wp"] + [f"s{k}" for k in range(1, 7)]
     runs = dict(zip(names, pool.map(lambda v: sim("fault" if v == "full" else f"fault_{v}", a.seeds[0]), names)))
@@ -850,7 +857,8 @@ def t_fault(rep, pool, a):
     c = [hx(x) for x in m.groups()]                     # c1 .. c6
     cases = [("23a", "user ld above plimit: page fault (id 3), R = the ld", "P", 0xF3, c[0]),
              ("23b", "user st above plimit: page fault (id 3), R = the st", "P", 0xF3, c[1]),
-             ("23c", "user stexp: privilege fault (id 4), R = the stexp, istack not written", "V", 0xF4, c[2]),
+             ("23c", "user stexp istack: privilege fault (id 4), R = the stexp, kernel stack (istack in user) not written",
+              "V", 0xF4, c[2]),
              ("23d", "user jmp above plimit: fetch page fault (id 3), R = the target 0x6000", "P", 0xF3, 0x6000),
              ("23e", "user iret: privilege fault (id 4), R = the iret, no return", "V", 0xF4, c[4]),
              ("23f", "user st to the terminal: page fault (id 3), R = the st", "P", 0xF3, c[5])]
@@ -952,10 +960,42 @@ def t_getabs(rep, pool, a):
              f"want V{ug:08X} {SENT:08X}; output {r.text[r.text.find('V'):][:40]!r}")
 
 
+def t_bank(rep, pool, a):
+    """int_bank: stack banks. a kernel syscall pushes on the kernel stack and leaves the user bank alone,
+    iret to user switches to the user bank at commit, user syscalls push on the kernel stack, istack read in
+    kernel is the user stack. checked for every seed (the bank switch is timing sensitive)."""
+    # the image is 3.4 KB: the boot copy takes more than 20000 halves before the first output
+    runs = list(pool.map(lambda z: sim("bank", z, tag=f"bank-z{z}", idle=60000), a.seeds))
+    k = r"S" + HEX * 5
+    pat = re.compile(r"L" + HEX * 3 + k + r"A" + HEX * 2 + r"K" + k + k + r"E" + HEX * 2)
+    bad = {"26a": [], "26b": [], "26c": []}
+    for r in runs:
+        m = pat.match(r.text)
+        if not m:
+            for key in bad:
+                bad[key].append(f"z{r.seed} output {r.text[:120]!r}, stop [{r.tail.strip()[:50]}]")
+            continue
+        v = [hx(x) for x in m.groups()]
+        r1, r2, r3 = v[0:3]
+        if v[3:8] != [0x1111, 0x2FFC, r1, USTACK, 0x80] or v[8:10] != [0x3000, USTACK]:
+            bad["26a"].append(f"z{r.seed} S {' '.join(f'{x:x}' for x in v[3:8])} A {v[8]:x} {v[9]:x}")
+        if v[10:15] != [USTACK, 0x2FFC, r2, USTACK - 4, 0]:
+            bad["26b"].append(f"z{r.seed} S {' '.join(f'{x:x}' for x in v[10:15])}")
+        if v[15:20] != [USTACK - 4, 0x2FFC, r3, USTACK - 4, 0] or v[20:22] != [0x2FFC, USTACK - 4]:
+            bad["26c"].append(f"z{r.seed} S {' '.join(f'{x:x}' for x in v[15:20])} E {v[20]:x} {v[21]:x}")
+    det = f"{len(runs)} seeds"
+    rep.item("26a", "bank: syscall in kernel pushes on the kernel stack (0x2FFC, R = next word), istack (user bank) "
+             "untouched, int-tmplv ker 1; after iret stack = 0x3000", not bad["26a"], brief(bad["26a"], 2) or det)
+    rep.item("26b", "bank: iret to user switches to the user bank (user sees USTACK); a user syscall pushes on the "
+             "kernel stack, istack in kernel = user stack after its push", not bad["26b"], brief(bad["26b"], 2) or det)
+    rep.item("26c", "bank: iret back to user keeps the user stack (USTACK-4); 2nd syscall the same",
+             not bad["26c"], brief(bad["26c"], 2) or det)
+
+
 TESTS = {"ext": t_ext, "prec": t_prec, "sled": t_sled, "misp": t_misp, "flc": t_flc, "iret": t_iret,
          "iret2": t_iret2, "iretpre": t_iretpre, "sys": t_sys, "sysprev": t_sysprev, "sysirq": t_sysirq, "nest": t_nest,
          "wpsys": t_wpsys, "sysmem": t_sysmem, "user": t_user, "sys0": t_sys0, "tbl": t_tbl,
-         "fault": t_fault, "align": t_align, "getabs": t_getabs}
+         "fault": t_fault, "align": t_align, "getabs": t_getabs, "bank": t_bank}
 
 
 def lock_out():

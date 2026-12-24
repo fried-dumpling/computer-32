@@ -7,7 +7,7 @@
 ;
 ;  runs in kernel. X = 0x3800 holds W0 = 0x11223344, X+4 = W1 = 0x55667788.
 ;  before each case gen[2] = SENT and gen[9] = where the handler resumes.
-;  the handler prints 'A', logs {0xF5, R, gen[2]} (R = mem[istack], the
+;  the handler prints 'A', logs {0xF5, R, gen[2]} (R = mem[stack], the
 ;  faulting instruction; gen[2] must still be SENT: the faulting ld does not
 ;  write it) and irets to gen[9].
 ;    c1  ld.32B X+2        -> 'A', R = c1
@@ -56,8 +56,7 @@ alh:                                    ; alignment fault, id 5
     LOGK()
     LOGRET()
     LOGREG(gen[2].32B)
-    ldexp gen[22].32B, istack
-    st.gen[22] gen[9].32B, 0            ; resume at gen[9]
+    st.stack gen[9].32B, 0              ; resume at gen[9]
     iret
 main:
     INIT()

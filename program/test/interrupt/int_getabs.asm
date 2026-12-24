@@ -52,7 +52,6 @@ global _start
 .text
 _start:
     INIT()
-    INITIST()
     SETVEC(prh, 4, PKER + 1)
     PUTC('L')
     PADDR(ug)
@@ -69,10 +68,10 @@ _start:
     MODE('H', 8H)
     PUTC(10)
     stexp zero.32B, pbase               ; user code runs at virtual = physical
+    INITIST()                           ; here: MODE pushes on the stack (0x3000 until now)
     set gen[1].32B, user
     st.zero gen[1].32B, ISTACK-4
-    set gen[1].32B, ISTACK-4
-    stexp gen[1].32B, istack
+    set stack.32B, ISTACK-4             ; iret pops the return PC from the kernel stack
     stexp zero.32B, inttmplv
     iret
 user:
@@ -82,8 +81,7 @@ ug: getabs gen[2].32B, gen[8].32B
     syscall                             ; not reached (no vector 1)
 prh:                                    ; privilege fault (kernel)
     HPUTC('V')
-    ldexp gen[1].32B, istack
-    ld.gen[1] gen[1].32B, 0
+    ld.stack gen[1].32B, 0
     PHEX()
     mov gen[1].32B, gen[2].32B
     PHEX()

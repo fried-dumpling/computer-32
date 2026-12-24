@@ -7,9 +7,10 @@
 ;  the kinds just give different timings. each case is
 ;  "<X> ; syscall ; aN: addi gen[7], 1". the handler (id 1) logs the
 ;  return PC, which must be aN. gen[7] counts the addi that ran (12). at the
-;  end istack must be ISTACK and stack 0x3000 (the shared stack adder could
-;  leave both 4 off after an iret that meets a flush). the handler does not
-;  log istack itself: that changed the timing and hid the NPAD 0-3 stall.
+;  end the kernel stack must be ISTACK and istack (the user bank) USTACK
+;  (the shared stack adder could leave the stack 4 off after an iret that
+;  meets a flush). the handler does not log the stack itself: that changed
+;  the timing and hid the NPAD 0-3 stall.
 ;  the cases, in log order:
 ;    0 st   1 set   2 addi   3 nop   4 set+nop   5 mispredicted loop exit
 ;    6 jmp.one   7 not-taken jmp.zero (predicted)   8 ld   9 cmpi
@@ -23,7 +24,7 @@
 ;
 ;  the runner takes aN = address of the Nth syscall word + 4 from the image.
 ;
-;  output : "AG<R0> ... <R11> g<gen7> <istack> <stack> e"
+;  output : "AG<R0> ... <R11> g<gen7> <stack> <istack> e"
 ; =====================================================================
 #include<int.hsm>
 
@@ -92,9 +93,9 @@ lp11:
     DUMPLOG()
     mov gen[1].32B, gen[7].32B
     PHEX()
-    ldexp gen[1].32B, istack
-    PHEX()
     mov gen[1].32B, stack.32B
+    PHEX()
+    ldexp gen[1].32B, istack
     PHEX()
     PUTC('e')
     jmp.one pc.32B, 0

@@ -4,7 +4,7 @@
 ;  gen[5] counts the committed instructions, so the first uncommitted one
 ;  is at sled + 4 * gen[5]. that must be the return PC (ISA.md 2.2).
 ;
-;  output : "L<sled> SI<gen5> <istack> <m-4> <m> <level> i"
+;  output : "L<sled> SI<gen5> <stack> <m-4> <m> <level> i"
 ; =====================================================================
 #include<int.hsm>
 

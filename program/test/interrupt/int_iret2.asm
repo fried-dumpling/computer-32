@@ -7,7 +7,7 @@
 ;  handler runs (mask 1) and must enter once after iret, with a return PC
 ;  in main. both entries log the return PC.
 ;
-;  output : "L<loop> <main> S..I i..I i..E<gen5> <istack> <int-level> G<R1> <R2> g"
+;  output : "L<loop> <main> S..I i..I i..E<gen5> <stack> <int-level> G<R1> <R2> g"
 ; =====================================================================
 #include<int.hsm>
 
@@ -40,7 +40,7 @@ loop:
     PUTC('E')
     mov gen[1].32B, gen[5].32B
     PHEX()
-    ldexp gen[1].32B, istack
+    mov gen[1].32B, stack.32B
     PHEX()
     ldexp gen[1].32B, intlevel
     PHEX()

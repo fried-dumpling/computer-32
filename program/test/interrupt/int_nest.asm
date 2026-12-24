@@ -7,8 +7,8 @@
 ;  low handler. the low handler saves int-tmplv, lowers the mask
 ;  (int-level = ker 1, mask 0, level 1 = 0x81), runs a nop sled where high
 ;  may nest, sets mask 1 again, restores int-tmplv and returns (ISA.md 2.2).
-;  istack is not moved by software (nothing is pushed), so the nested entry
-;  writes its return PC at ISTACK-8.
+;  the low handler pushes nothing, so the nested entry (taken in kernel, so
+;  it pushes on the current stack, ISA.md 2.2) writes its return PC at ISTACK-8.
 ;  hi saves gen[22], gen[23] (the low handler's temporaries) to memory and
 ;  ends with a dummy st: with "ld ; ld ; iret" its iret never returned.
 ;  a high pulse before the mask is lowered must wait for it; one after the
@@ -16,7 +16,7 @@
 ;
 ;  log: lo {R, int-level}, hi {R, int-level, int-tmplv}, lo {int-tmplv
 ;  after restore}. order of the words follows the entries.
-;  output : "L<loop> <open> <close> <main> S..A.a..B.b..z..E<gen5> <istack> <level> G<log>g"
+;  output : "L<loop> <open> <close> <main> S..A.a..B.b..z..E<gen5> <stack> <level> G<log>g"
 ;    open = first word after the unmask stexp, close = the remask stexp
 ; =====================================================================
 #include<int.hsm>
@@ -105,7 +105,7 @@ loop:
     PUTC('E')
     mov gen[1].32B, gen[5].32B
     PHEX()
-    ldexp gen[1].32B, istack
+    mov gen[1].32B, stack.32B
     PHEX()
     ldexp gen[1].32B, intlevel
     PHEX()
